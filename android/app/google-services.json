@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "564094802484",
+    "project_id": "tawq-notification-test",
+    "storage_bucket": "tawq-notification-test.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:564094802484:android:9681d9a2d76fca1d848861",
+        "android_client_info": {
+          "package_name": "com.example.tawqalnajah"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAJ--2ewNy8yYvPsD7AznLtSmoQS24TcQw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

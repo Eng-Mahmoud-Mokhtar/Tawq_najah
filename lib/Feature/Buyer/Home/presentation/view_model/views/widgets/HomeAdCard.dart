@@ -1,0 +1,328 @@
+import 'dart:async';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:shimmer/shimmer.dart';
+import 'package:tawqalnajah/Feature/Buyer/Product/presentation/view_model/cart_cubit.dart';
+import 'package:tawqalnajah/Feature/Buyer/Product/presentation/view_model/favorite_cubit.dart';
+import 'package:tawqalnajah/generated/l10n.dart';
+import '../../../../../../../Core/Widgets/buildImageError.dart';
+import '../../../../../Product/Data/Models/ProductModel.dart';
+import 'ImageHome.dart';
+
+class HomeAdCard extends StatefulWidget {
+  final ProductModel product;
+  final VoidCallback onTap;
+  final Function(bool)? onFavoriteChanged;
+
+  const HomeAdCard({
+    super.key,
+    required this.product,
+    required this.onTap,
+    this.onFavoriteChanged,
+  });
+
+  @override
+  State<HomeAdCard> createState() => _HomeAdCardState();
+}
+
+class _HomeAdCardState extends State<HomeAdCard> {
+  bool _isAddingToCart = false;
+  bool _isTogglingFavorite = false;
+  late double _cardHeight;
+  late double _cardWidth;
+
+  @override
+  void initState() {
+    super.initState();
+  }
+
+  @override
+  void didUpdateWidget(HomeAdCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+  }
+
+  Future<void> _handleAddToCart() async {
+    if (_isAddingToCart) return;
+
+    final cartCubit = context.read<CartCubit>();
+
+    setState(() {
+      _isAddingToCart = true;
+    });
+
+    try {
+      await cartCubit.toggleCartWithApi(
+        widget.product.id,
+        widget.product.toMap(),
+      );
+    } catch (e) {
+      print('Cart error: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isAddingToCart = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _toggleFavorite() async {
+    if (_isTogglingFavorite) return;
+
+    setState(() {
+      _isTogglingFavorite = true;
+    });
+
+    try {
+      final favoriteCubit = context.read<FavoriteCubit>();
+      await favoriteCubit.toggleFavoriteWithApi(widget.product.id);
+
+      if (widget.onFavoriteChanged != null && mounted) {
+        final newFavoriteState = favoriteCubit.state.contains(widget.product.id);
+        widget.onFavoriteChanged!(newFavoriteState);
+      }
+    } catch (e) {
+      print('Favorite error: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isTogglingFavorite = false;
+        });
+      }
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    final screenHeight = MediaQuery.of(context).size.height;
+    _cardHeight = screenHeight * 0.3;
+    _cardWidth = _cardHeight * 0.65;
+    final isOutOfStock = widget.product.status == "out of stock";
+    return GestureDetector(
+      onTap: widget.onTap,
+      child: Container(
+        width: _cardWidth,
+        height: _cardHeight,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(_cardWidth * 0.05),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.grey.withOpacity(0.2),
+              blurRadius: 5,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              flex: 3,
+              child: ClipRRect(
+                borderRadius: BorderRadius.vertical(
+                  top: Radius.circular(_cardWidth * 0.05),
+                ),
+                child: _buildImageSection(),
+              ),
+            ),
+            Expanded(
+              flex: 2,
+              child: Padding(
+                padding: EdgeInsets.all(_cardWidth * 0.04),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        mainAxisAlignment: MainAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: double.infinity,
+                            alignment: Alignment.centerRight,
+                            child: Text(
+                              widget.product.name,
+                              style: TextStyle(
+                                fontSize: _cardHeight * 0.04,
+                                fontWeight: FontWeight.bold,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textDirection: TextDirection.rtl,
+                            ),
+                          ),
+                          SizedBox(height: _cardHeight * 0.01),
+                          Container(
+                            width: double.infinity,
+                            alignment: Alignment.centerRight,
+                            child: Text(
+                              widget.product.description,
+                              style: TextStyle(
+                                fontSize: _cardHeight * 0.035,
+                                color: Colors.grey[700],
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textDirection: TextDirection.rtl,
+                            ),
+                          ),
+                          SizedBox(height: _cardHeight * 0.01),
+                          Container(
+                            width: double.infinity,
+                            alignment: Alignment.centerRight,
+                            child: BlocSelector<CartCubit, CartState, bool>(
+                              selector: (cartState) =>
+                                  cartState.cartIds.contains(widget.product.id),
+                              builder: (context, isInCart) {
+                                return Text(
+                                  "${widget.product.finalPrice.toStringAsFixed(2)} ${widget.product.getCurrency(context)}",
+                                  style: TextStyle(
+                                    fontSize: _cardHeight * 0.04,
+                                    fontWeight: FontWeight.bold,
+                                    color: const Color(0xffFF580E),
+                                  ),
+                                  textDirection: TextDirection.rtl,
+                                );
+                              },
+                            ),
+                          ),
+                          SizedBox(height: _cardHeight * 0.02),
+                          BlocSelector<CartCubit, CartState, bool>(
+                            selector: (cartState) =>
+                                cartState.cartIds.contains(widget.product.id),
+                            builder: (context, isInCart) {
+                              return SizedBox(
+                                width: double.infinity,
+                                child: ElevatedButton(
+                                  onPressed: (isOutOfStock || _isAddingToCart)
+                                      ? null
+                                      : _handleAddToCart,
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: isOutOfStock
+                                        ? const Color.fromRGBO(128, 128, 128, 0.3)
+                                        : _isAddingToCart
+                                        ? Colors.grey.withOpacity(0.3)
+                                        : isInCart
+                                        ? Colors.grey.withOpacity(0.3)
+                                        : const Color(0xffFF580E),
+                                    minimumSize: Size(
+                                      double.infinity,
+                                      _cardHeight * 0.12,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(
+                                        _cardWidth * 0.15,
+                                      ),
+                                    ),
+                                  ),
+                                  child: _isAddingToCart
+                                      ? SizedBox(
+                                    width: _cardHeight * 0.03,
+                                    height: _cardHeight * 0.03,
+                                    child: const CircularProgressIndicator(
+                                      color: Colors.white,
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                      : Text(
+                                    isOutOfStock
+                                        ? S.of(context).NotAvailable
+                                        : isInCart
+                                        ? S.of(context).addedToCart
+                                        : S.of(context).AddtoCart,
+                                    style: TextStyle(
+                                      fontSize: _cardHeight * 0.035,
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                    textDirection: TextDirection.rtl,
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildImageSection() {
+    final String? imageUrl =
+    widget.product.images.isNotEmpty ? widget.product.images[0] : null;
+    if (imageUrl == null || imageUrl.isEmpty) {
+      return buildImageErrorPlaceholder(context, _cardWidth, _cardHeight);
+    }
+    return Stack(
+      children: [
+        CachedNetworkImage(
+          imageUrl: ImageHome.getValidImageUrl(imageUrl),
+          fit: BoxFit.cover,
+          width: double.infinity,
+          height: double.infinity,
+          cacheKey: 'product_image_${widget.product.id}_${imageUrl.hashCode}',
+          placeholder: (context, url) => Shimmer.fromColors(
+            baseColor: Colors.grey[300]!,
+            highlightColor: Colors.grey[100]!,
+            child: Container(
+              width: double.infinity,
+              height: double.infinity,
+              color: Colors.grey[300],
+            ),
+          ),
+          errorWidget: (context, url, error) =>
+              buildImageErrorPlaceholder(context, _cardWidth, _cardHeight / 2),
+        ),
+        Positioned(
+          top: _cardWidth * 0.05,
+          left: _cardWidth * 0.05,
+          child: BlocSelector<FavoriteCubit, Set<int>, bool>(
+            selector: (favoriteState) =>
+                favoriteState.contains(widget.product.id),
+            builder: (context, isFavorite) {
+              return GestureDetector(
+                onTap: _isTogglingFavorite ? null : _toggleFavorite,
+                child: Container(
+                  padding: EdgeInsets.all(_cardWidth * 0.03),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.black.withOpacity(0.5),
+                  ),
+                  child: _isTogglingFavorite
+                      ? SizedBox(
+                    width: _cardWidth * 0.06,
+                    height: _cardWidth * 0.06,
+                    child: const CircularProgressIndicator(
+                      color: Colors.white,
+                      strokeWidth: 2,
+                    ),
+                  )
+                      : Icon(
+                    isFavorite ? Icons.favorite : Icons.favorite_border,
+                    color: isFavorite
+                        ? const Color(0xffFF580E)
+                        : Colors.white,
+                    size: _cardWidth * 0.1,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+  @override
+  void dispose() {
+    super.dispose();
+  }
+}
