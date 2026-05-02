@@ -1233,7 +1233,6 @@ class _CreatePostState extends State<CreatePost> {
 
   String _cleanNumberInput(String input) =>
       input.replaceAll(RegExp(r'[^0-9.]'), '');
-
   String _cleanPriceInput(String input) {
     String cleaned = input.replaceAll(RegExp(r'[^0-9.]'), '');
     final dotCount = cleaned.split('.').length - 1;
@@ -1244,6 +1243,23 @@ class _CreatePostState extends State<CreatePost> {
     if (cleaned.startsWith('.')) {
       cleaned = '0$cleaned';
     }
+    if (cleaned.contains('.')) {
+      final parts = cleaned.split('.');
+      String integerPart = parts[0];
+      String decimalPart = parts.length > 1 ? parts[1] : '';
+      if (integerPart.length > 6) {
+        integerPart = integerPart.substring(0, 6);
+      }
+      if (decimalPart.length > 2) {
+        decimalPart = decimalPart.substring(0, 2);
+      }
+      cleaned = integerPart + (decimalPart.isNotEmpty ? '.$decimalPart' : '');
+    } else {
+      if (cleaned.length > 6) {
+        cleaned = cleaned.substring(0, 6);
+      }
+    }
+
     return cleaned;
   }
 

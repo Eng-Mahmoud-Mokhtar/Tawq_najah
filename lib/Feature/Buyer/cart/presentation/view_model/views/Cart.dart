@@ -870,6 +870,12 @@ class _CartItemCard extends StatelessWidget {
     final double? totalOriginalPrice =
     originalPrice != null ? originalPrice * currentQuantity : null;
 
+    // حساب نسبة الخصم
+    final bool hasDiscount = originalPrice != null && originalPrice > currentPrice;
+    final double discountPercentage = hasDiscount
+        ? ((originalPrice - currentPrice) / originalPrice * 100)
+        : 0.0;
+
     return Container(
       margin: EdgeInsets.symmetric(vertical: screenHeight * 0.01),
       decoration: BoxDecoration(
@@ -896,29 +902,25 @@ class _CartItemCard extends StatelessWidget {
                   width: screenWidth * 0.25,
                   height: screenWidth * 0.25,
                   decoration: BoxDecoration(
-                    borderRadius:
-                    BorderRadius.circular(screenWidth * 0.02),
+                    borderRadius: BorderRadius.circular(screenWidth * 0.02),
                     color: Colors.grey[200],
                   ),
                   child: hasImage
                       ? ClipRRect(
-                    borderRadius: BorderRadius.circular(
-                        screenWidth * 0.02),
+                    borderRadius: BorderRadius.circular(screenWidth * 0.02),
                     child: CachedNetworkImage(
                       imageUrl: ad['images'][0].toString(),
                       fit: BoxFit.cover,
-                      placeholder: (context, url) =>
-                          Shimmer.fromColors(
-                            baseColor: Colors.grey[300]!,
-                            highlightColor: Colors.grey[100]!,
-                            child: Container(color: Colors.white),
-                          ),
-                      errorWidget: (context, url, error) =>
-                          buildImageErrorPlaceholder(
-                            context,
-                            screenWidth * 0.25,
-                            screenWidth * 0.25,
-                          ),
+                      placeholder: (context, url) => Shimmer.fromColors(
+                        baseColor: Colors.grey[300]!,
+                        highlightColor: Colors.grey[100]!,
+                        child: Container(color: Colors.white),
+                      ),
+                      errorWidget: (context, url, error) => buildImageErrorPlaceholder(
+                        context,
+                        screenWidth * 0.25,
+                        screenWidth * 0.25,
+                      ),
                     ),
                   )
                       : Center(
@@ -952,8 +954,7 @@ class _CartItemCard extends StatelessWidget {
                       SizedBox(height: screenHeight * 0.01),
 
                       Text(
-                        ad['description'] ??
-                            S.of(context).noDescription,
+                        ad['description'] ?? S.of(context).noDescription,
                         style: TextStyle(
                           fontSize: screenWidth * 0.03,
                           color: Colors.grey[700],
@@ -965,35 +966,62 @@ class _CartItemCard extends StatelessWidget {
                       SizedBox(height: screenHeight * 0.01),
 
                       Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // ================= PRICE =================
+                          // ================= PRICE SECTION =================
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                if (totalOriginalPrice != null && totalOriginalPrice > 0)
-                                  Text(
-                                    "${totalOriginalPrice.toStringAsFixed(2)} $currency",
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: screenWidth * 0.03,
-                                      color: Colors.grey,
-                                      decoration: TextDecoration.lineThrough,
-                                    ),
-                                  ),
-
+                                // السعر الحالي (بعد الخصم)
                                 Text(
                                   "${totalItemPrice.toStringAsFixed(2)} $currency",
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontSize: screenWidth * 0.04,
                                     fontWeight: FontWeight.bold,
                                     color: const Color(0xffFF580E),
                                   ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
+
+                                // السعر الأصلي مع خط (إذا كان هناك خصم)
+                                if (hasDiscount) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    "${totalOriginalPrice!.toStringAsFixed(2)} $currency",
+                                    style: TextStyle(
+                                      fontSize: screenWidth * 0.03,
+                                      color: Colors.grey[600],
+                                      decoration: TextDecoration.lineThrough,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+
+                                // نسبة الخصم (إذا كان هناك خصم)
+                                if (hasDiscount) ...[
+                                  const SizedBox(height: 4),
+                                  Container(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: screenWidth * 0.02,
+                                      vertical: screenHeight * 0.002,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: KprimaryColor.withOpacity(0.1),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: Text(
+                                      "${discountPercentage.toStringAsFixed(0)}% ${S.of(context).discount}",
+                                      style: TextStyle(
+                                        fontSize: screenWidth * 0.025,
+                                        color: KprimaryColor,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -1076,7 +1104,8 @@ class _CartItemCard extends StatelessWidget {
                             ),
                           ),
                         ],
-                      )                    ],
+                      ),
+                    ],
                   ),
                 ),
               ],

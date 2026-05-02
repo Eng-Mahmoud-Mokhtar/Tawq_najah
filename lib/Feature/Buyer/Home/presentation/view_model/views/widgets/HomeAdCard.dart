@@ -32,6 +32,52 @@ class _HomeAdCardState extends State<HomeAdCard> {
   late double _cardHeight;
   late double _cardWidth;
 
+  // دوال مساعدة لمعالجة الأسعار
+  double _getSafePrice(dynamic priceValue) {
+    if (priceValue == null) return 0;
+    if (priceValue is num) return priceValue.toDouble();
+    if (priceValue is String) return double.tryParse(priceValue) ?? 0;
+    return 0;
+  }
+
+  String _getSafeString(dynamic value) {
+    if (value == null) return '';
+    if (value is String) return value;
+    return value.toString();
+  }
+
+  double _getProductOriginalPrice() {
+    final originalPrice = _getSafePrice(widget.product.price);
+    return originalPrice > 0 ? originalPrice : 0;
+  }
+
+  double _getProductDiscount() {
+    final discount = _getSafePrice(widget.product.discount);
+    return discount > 0 ? discount : 0;
+  }
+
+  double _getProductPriceAfterDiscount() {
+    // استخدام السعر بعد الخصم من الموديل إذا كان موجوداً
+    final priceAfterDiscount = _getSafePrice(widget.product.priceAfterDiscount);
+    if (priceAfterDiscount > 0) {
+      return priceAfterDiscount;
+    }
+    // حساب السعر بعد الخصم إذا لم يكن موجوداً
+    final originalPrice = _getProductOriginalPrice();
+    final discount = _getProductDiscount();
+    if (discount > 0 && originalPrice > 0) {
+      return originalPrice - (originalPrice * discount / 100);
+    }
+    return originalPrice;
+  }
+
+  bool get _hasValidDiscount {
+    final discount = _getProductDiscount();
+    final originalPrice = _getProductOriginalPrice();
+    final priceAfterDiscount = _getProductPriceAfterDiscount();
+    return discount > 0 && originalPrice > priceAfterDiscount;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -92,12 +138,21 @@ class _HomeAdCardState extends State<HomeAdCard> {
       }
     }
   }
+
   @override
   Widget build(BuildContext context) {
     final screenHeight = MediaQuery.of(context).size.height;
     _cardHeight = screenHeight * 0.3;
     _cardWidth = _cardHeight * 0.65;
     final isOutOfStock = widget.product.status == "out of stock";
+
+    // استخدام الدوال الآمنة لعرض الأسعار
+    final originalPrice = _getProductOriginalPrice();
+    final discount = _getProductDiscount();
+    final priceAfterDiscount = _getProductPriceAfterDiscount();
+    final currency = _getSafeString(widget.product.currencyType);
+    final hasValidDiscount = _hasValidDiscount;
+
     return GestureDetector(
       onTap: widget.onTap,
       child: Container(
@@ -169,24 +224,41 @@ class _HomeAdCardState extends State<HomeAdCard> {
                             ),
                           ),
                           SizedBox(height: _cardHeight * 0.01),
-                          Container(
-                            width: double.infinity,
-                            alignment: Alignment.centerRight,
-                            child: BlocSelector<CartCubit, CartState, bool>(
-                              selector: (cartState) =>
-                                  cartState.cartIds.contains(widget.product.id),
-                              builder: (context, isInCart) {
-                                return Text(
-                                  "${widget.product.finalPrice.toStringAsFixed(2)} ${widget.product.getCurrency(context)}",
+                          // عرض السعر مع الخصم مثل تصميم الاقتراحات
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.start,
+                            children: [
+                              Text(
+                                "${priceAfterDiscount.toStringAsFixed(0)}  ${S.of(context).SYP}",
+                                style: TextStyle(
+                                  fontSize: _cardHeight * 0.04,
+                                  fontWeight: FontWeight.bold,
+                                  color: const Color(0xffFF580E),
+                                ),
+                                textDirection: TextDirection.rtl,
+                              ),
+                              if (hasValidDiscount) ...[
+                                const SizedBox(width: 6),
+                                Text(
+                                  "${originalPrice.toStringAsFixed(0)} ",
                                   style: TextStyle(
-                                    fontSize: _cardHeight * 0.04,
-                                    fontWeight: FontWeight.bold,
-                                    color: const Color(0xffFF580E),
+                                    fontSize: _cardHeight * 0.03,
+                                    color: Colors.grey[600],
+                                    decoration: TextDecoration.lineThrough,
                                   ),
                                   textDirection: TextDirection.rtl,
-                                );
-                              },
-                            ),
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  "${discount.toStringAsFixed(0)}%",
+                                  style: TextStyle(
+                                    fontSize: _cardHeight * 0.03,
+                                    color: const Color(0xffFF580E),
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                           SizedBox(height: _cardHeight * 0.02),
                           BlocSelector<CartCubit, CartState, bool>(
@@ -321,6 +393,7 @@ class _HomeAdCardState extends State<HomeAdCard> {
       ],
     );
   }
+
   @override
   void dispose() {
     super.dispose();

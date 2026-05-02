@@ -350,7 +350,7 @@ class _MyPostsState extends State<MyPosts> {
                       SizedBox(width: cardHeight * 0.02),
 
                       Text(
-                        "$originalPrice $currency",
+                        "$originalPrice",
                         style: TextStyle(
                           fontSize: cardHeight * 0.04,
                           color: Colors.grey[500],
@@ -358,8 +358,15 @@ class _MyPostsState extends State<MyPosts> {
                           fontFamily: 'Tajawal',
                         ),
                       ),
-
-
+                      const SizedBox(width: 8),
+                      Text(
+                        "$discount%",
+                        style: TextStyle(
+                          fontSize: screenWidth * 0.03,
+                          color: KprimaryColor,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                     ],
                   )
                   ]

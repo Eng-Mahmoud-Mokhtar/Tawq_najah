@@ -193,6 +193,63 @@ class FavoritesPage extends StatelessWidget {
 class _FavoritesView extends StatelessWidget {
   const _FavoritesView();
 
+  // ==================== دوال مساعدة لمعالجة الأسعار ====================
+  double _getSafePrice(dynamic priceValue) {
+    if (priceValue == null) return 0;
+    if (priceValue is num) return priceValue.toDouble();
+    if (priceValue is String) return double.tryParse(priceValue) ?? 0;
+    return 0;
+  }
+
+  String _getSafeString(dynamic value) {
+    if (value == null) return '';
+    if (value is String) return value;
+    return value.toString();
+  }
+
+  String _formatPrice(double price) {
+    if (price == price.toInt()) {
+      return price.toInt().toString();
+    }
+    return price.toStringAsFixed(2);
+  }
+
+  double _getProductOriginalPrice(ProductModel product) {
+    final originalPrice = _getSafePrice(product.price);
+    return originalPrice > 0 ? originalPrice : 0;
+  }
+
+  double _getProductDiscount(ProductModel product) {
+    final discount = _getSafePrice(product.discount);
+    return discount > 0 ? discount : 0;
+  }
+
+  double _getProductPriceAfterDiscount(ProductModel product) {
+    final priceAfterDiscount = _getSafePrice(product.priceAfterDiscount);
+    if (priceAfterDiscount > 0) {
+      return priceAfterDiscount;
+    }
+    final originalPrice = _getProductOriginalPrice(product);
+    final discount = _getProductDiscount(product);
+    if (discount > 0 && originalPrice > 0) {
+      return originalPrice - (originalPrice * discount / 100);
+    }
+    return originalPrice;
+  }
+
+  bool _hasValidDiscount(ProductModel product) {
+    final discount = _getProductDiscount(product);
+    final originalPrice = _getProductOriginalPrice(product);
+    final priceAfterDiscount = _getProductPriceAfterDiscount(product);
+    return discount > 0 && originalPrice > priceAfterDiscount;
+  }
+
+  String _getProductCurrency(ProductModel product, BuildContext context) {
+    final currency = _getSafeString(product.currencyType);
+    return currency.isNotEmpty ? currency : S.of(context).SYP;
+  }
+  // ==================== نهاية دوال معالجة الأسعار ====================
+
   void _goToDetails(int id, Map<String, dynamic> data, BuildContext context) {
     Navigator.push(
       context,
@@ -227,6 +284,7 @@ class _FavoritesView extends StatelessWidget {
               itemBuilder: (_, index) {
                 final p = state.products[index];
                 final map = p.toMap();
+                map['images'] = ImageHome.processImageList(p.images);
 
                 return _buildCard(context, p, map, w);
               },
@@ -241,12 +299,18 @@ class _FavoritesView extends StatelessWidget {
     final cw = (w - 48) / 2;
     final ch = cw * 1.4;
 
-    final price = product.priceAfterDiscount > 0 ? product.priceAfterDiscount : product.price;
-    final currency = product.currencyType?.isNotEmpty == true
-        ? product.currencyType!
-        : S.of(context).SYP;
-
+    // استخدام الدوال الآمنة لعرض الأسعار
+    final originalPrice = _getProductOriginalPrice(product);
+    final discount = _getProductDiscount(product);
+    final priceAfterDiscount = _getProductPriceAfterDiscount(product);
+    final currency = _getProductCurrency(product, context);
+    final hasValidDiscount = _hasValidDiscount(product);
     final isOutOfStock = product.status == "out of stock";
+
+    // تنسيق الأسعار
+    final formattedPriceAfterDiscount = _formatPrice(priceAfterDiscount);
+    final formattedOriginalPrice = _formatPrice(originalPrice);
+    final formattedDiscount = _formatPrice(discount);
 
     return GestureDetector(
       onTap: () => _goToDetails(product.id, map, context),
@@ -272,12 +336,21 @@ class _FavoritesView extends StatelessWidget {
                 child: Stack(
                   children: [
                     CachedNetworkImage(
-                      imageUrl: map['images'] != null && (map['images'] as List).isNotEmpty
-                          ? ImageHome.getValidImageUrl((map['images'] as List)[0])
+                      imageUrl: product.images.isNotEmpty
+                          ? ImageHome.getValidImageUrl(product.images.first)
                           : '',
                       fit: BoxFit.cover,
                       width: double.infinity,
                       height: double.infinity,
+                      placeholder: (context, url) => Container(
+                        color: Colors.grey[100],
+                        child: const Center(
+                          child: CircularProgressIndicator(
+                            color: Color(0xffFF580E),
+                            strokeWidth: 2,
+                          ),
+                        ),
+                      ),
                       errorWidget: (_, __, ___) => buildImageErrorPlaceholder(context, cw, ch * 0.4),
                     ),
                     Positioned(
@@ -344,11 +417,62 @@ class _FavoritesView extends StatelessWidget {
                       ),
                     ),
                     SizedBox(height: ch * 0.01),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        "$price $currency",
-                        style: TextStyle(fontSize: ch * 0.05, fontWeight: FontWeight.bold, color: const Color(0xffFF580E)),
+                    // عرض السعر في سطر واحد - العملة مرة واحدة فقط
+                    Container(
+                      constraints: BoxConstraints(maxWidth: cw * 0.9),
+                      child: hasValidDiscount
+                          ? Row(
+                        mainAxisAlignment: MainAxisAlignment.start,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              "$formattedPriceAfterDiscount $currency",
+                              style: TextStyle(
+                                fontSize: ch * 0.05,
+                                fontWeight: FontWeight.bold,
+                                color: const Color(0xffFF580E),
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                              softWrap: false,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              formattedOriginalPrice,
+                              style: TextStyle(
+                                fontSize: ch * 0.04,
+                                color: Colors.grey[600],
+                                decoration: TextDecoration.lineThrough,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                              softWrap: false,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              "$formattedDiscount%",
+                              style: TextStyle(
+                                fontSize: ch * 0.04,
+                                color: KprimaryColor,
+                                fontWeight: FontWeight.bold,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                              softWrap: false,
+                            ),
+                          ),
+                        ],
+                      )
+                          : Text(
+                        "$formattedPriceAfterDiscount $currency",
+                        style: TextStyle(
+                          fontSize: ch * 0.05,
+                          fontWeight: FontWeight.bold,
+                          color: const Color(0xffFF580E),
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
                       ),
                     ),
                     const Spacer(),
@@ -357,36 +481,41 @@ class _FavoritesView extends StatelessWidget {
                       builder: (context, isCartLoading) {
                         final isAdded = context.select<CartCubit, bool>((c) => c.state.cartIds.contains(product.id));
 
-                        return ElevatedButton(
-                          onPressed: isOutOfStock || isCartLoading
-                              ? null
-                              : () => context.read<FavoritesPageCubit>().toggleCart(product.id, map),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: isOutOfStock
-                                ? const Color.fromRGBO(128, 128, 128, 0.3)
-                                : isCartLoading
-                                ? Colors.grey.withOpacity(0.3)
-                                : isAdded
-                                ? Colors.grey.withOpacity(0.3)
-                                : const Color(0xffFF580E),
-                            minimumSize: Size(double.infinity, ch * 0.14),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(cw * 0.15),
+                        return SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton(
+                            onPressed: isOutOfStock || isCartLoading
+                                ? null
+                                : () => context.read<FavoritesPageCubit>().toggleCart(product.id, map),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: isOutOfStock
+                                  ? const Color.fromRGBO(128, 128, 128, 0.3)
+                                  : isCartLoading
+                                  ? Colors.grey.withOpacity(0.3)
+                                  : isAdded
+                                  ? Colors.grey.withOpacity(0.3)
+                                  : const Color(0xffFF580E),
+                              minimumSize: Size(double.infinity, ch * 0.14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(cw * 0.15),
+                              ),
                             ),
-                          ),
-                          child: isCartLoading
-                              ? SizedBox(
-                            width: ch * 0.03,
-                            height: ch * 0.03,
-                            child: const CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                          )
-                              : Text(
-                            isOutOfStock
-                                ? S.of(context).NotAvailable
-                                : isAdded
-                                ? S.of(context).addedToCart
-                                : S.of(context).AddtoCart,
-                            style: TextStyle(fontSize: ch * 0.045, fontWeight: FontWeight.bold, color: Colors.white),
+                            child: isCartLoading
+                                ? SizedBox(
+                              width: ch * 0.03,
+                              height: ch * 0.03,
+                              child: const CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
+                            )
+                                : Text(
+                              isOutOfStock
+                                  ? S.of(context).NotAvailable
+                                  : isAdded
+                                  ? S.of(context).addedToCart
+                                  : S.of(context).AddtoCart,
+                              style: TextStyle(fontSize: ch * 0.045, fontWeight: FontWeight.bold, color: Colors.white),
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 1,
+                            ),
                           ),
                         );
                       },

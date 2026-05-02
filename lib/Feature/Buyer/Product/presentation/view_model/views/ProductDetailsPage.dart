@@ -801,7 +801,7 @@ class _ProductDetailsState extends State<ProductDetails> {
                                               mainAxisAlignment: MainAxisAlignment.start,
                                               children: [
                                                 Text(
-                                                  "${productPriceAfterDiscount.toStringAsFixed(0)} $currency",
+                                                  "${productPriceAfterDiscount.toStringAsFixed(0)} ${S.of(context).SYP}",
                                                   style: TextStyle(
                                                     fontSize: cardHeight * 0.04,
                                                     fontWeight: FontWeight.bold,
@@ -812,7 +812,7 @@ class _ProductDetailsState extends State<ProductDetails> {
                                                 if (hasValidDiscount) ...[
                                                   const SizedBox(width: 6),
                                                   Text(
-                                                    "${productOriginalPrice.toStringAsFixed(0)} $currency",
+                                                    productOriginalPrice.toStringAsFixed(0),
                                                     style: TextStyle(
                                                       fontSize: cardHeight * 0.03,
                                                       color: Colors.grey[600],
@@ -1240,7 +1240,7 @@ class _ProductDetailsState extends State<ProductDetails> {
                             Row(
                               children: [
                                 Text(
-                                  "${priceAfterDiscount.toStringAsFixed(0)} ${currency == 'ريال' ? currency : currency}",
+                                  "${priceAfterDiscount.toStringAsFixed(0)} ${S.of(context).SYP }",
                                   style: TextStyle(
                                     fontSize: screenWidth * 0.04,
                                     fontWeight: FontWeight.bold,
@@ -1250,7 +1250,7 @@ class _ProductDetailsState extends State<ProductDetails> {
                                 if (discount > 0 && originalPrice > priceAfterDiscount) ...[
                                   const SizedBox(width: 8),
                                   Text(
-                                    "${originalPrice.toStringAsFixed(0)} $currency",
+                                    "${originalPrice.toStringAsFixed(0)} ",
                                     style: TextStyle(
                                       fontSize: screenWidth * 0.035,
                                       color: Colors.grey[600],

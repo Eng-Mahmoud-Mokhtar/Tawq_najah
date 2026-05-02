@@ -50,6 +50,67 @@ class _CategoryPageState extends State<CategoryPage> {
   Timer? _searchDebounce;
   final FilterProductsCubit _filterCubit = FilterProductsCubit();
 
+  // ==================== دوال مساعدة لمعالجة الأسعار ====================
+  double _getSafePrice(dynamic priceValue) {
+    if (priceValue == null) return 0;
+    if (priceValue is num) return priceValue.toDouble();
+    if (priceValue is String) return double.tryParse(priceValue) ?? 0;
+    return 0;
+  }
+
+  String _getSafeString(dynamic value) {
+    if (value == null) return '';
+    if (value is String) return value;
+    return value.toString();
+  }
+
+  String _formatPrice(double price) {
+    // تنسيق السعر لإزالة الأصفار غير الضرورية
+    if (price == price.toInt()) {
+      return price.toInt().toString();
+    }
+    return price.toStringAsFixed(2);
+  }
+
+  double _getProductOriginalPrice(ProductModel product) {
+    final originalPrice = _getSafePrice(product.price);
+    return originalPrice > 0 ? originalPrice : 0;
+  }
+
+  double _getProductDiscount(ProductModel product) {
+    final discount = _getSafePrice(product.discount);
+    return discount > 0 ? discount : 0;
+  }
+
+  double _getProductPriceAfterDiscount(ProductModel product) {
+    // استخدام السعر بعد الخصم من الموديل إذا كان موجوداً
+    final priceAfterDiscount = _getSafePrice(product.priceAfterDiscount);
+    if (priceAfterDiscount > 0) {
+      return priceAfterDiscount;
+    }
+    // حساب السعر بعد الخصم إذا لم يكن موجوداً
+    final originalPrice = _getProductOriginalPrice(product);
+    final discount = _getProductDiscount(product);
+    if (discount > 0 && originalPrice > 0) {
+      return originalPrice - (originalPrice * discount / 100);
+    }
+    return originalPrice;
+  }
+
+  bool _hasValidDiscount(ProductModel product) {
+    final discount = _getProductDiscount(product);
+    final originalPrice = _getProductOriginalPrice(product);
+    final priceAfterDiscount = _getProductPriceAfterDiscount(product);
+    return discount > 0 && originalPrice > priceAfterDiscount;
+  }
+
+  // دالة للحصول على العملة (من المنتج أو SYP كقيمة افتراضية)
+  String _getProductCurrency(ProductModel product) {
+    final currency = _getSafeString(product.currencyType);
+    return currency.isNotEmpty ? currency : S.of(context).SYP;
+  }
+  // ==================== نهاية دوال معالجة الأسعار ====================
+
   // دالة لطباعة الـ Request
   void _logRequest(String method, String url, Map<String, dynamic>? queryParams, Map<String, String>? headers, dynamic body) {
     print('\n╔══════════════════════════════════════════════════════════════╗');
@@ -562,6 +623,7 @@ class _CategoryPageState extends State<CategoryPage> {
     );
   }
 
+  // ==================== بناء بطاقة المنتج المحسنة ====================
   Widget buildCard(
       ProductModel product,
       bool isFav,
@@ -573,10 +635,18 @@ class _CategoryPageState extends State<CategoryPage> {
     final productMap = product.toMap()
       ..['images'] = ImageHome.processImageList(product.images);
 
-    final price = product.priceAfterDiscount > 0 ? product.priceAfterDiscount : product.price;
-    final currency = product.currencyType?.isNotEmpty == true ? product.currencyType! : S.of(context).SYP;
-
+    // استخدام الدوال الآمنة لعرض الأسعار
+    final originalPrice = _getProductOriginalPrice(product);
+    final discount = _getProductDiscount(product);
+    final priceAfterDiscount = _getProductPriceAfterDiscount(product);
+    final currency = _getProductCurrency(product); // استخدام الدالة الموحدة
+    final hasValidDiscount = _hasValidDiscount(product);
     final isOutOfStock = product.status == "out of stock";
+
+    // تنسيق الأسعار
+    final formattedPriceAfterDiscount = _formatPrice(priceAfterDiscount);
+    final formattedOriginalPrice = _formatPrice(originalPrice);
+    final formattedDiscount = _formatPrice(discount);
 
     return GestureDetector(
       onTap: () => _goToDetails(product.id, productMap),
@@ -695,44 +765,95 @@ class _CategoryPageState extends State<CategoryPage> {
                       ),
                     ),
                     SizedBox(height: cardHeight * 0.01),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        "$price $currency",
-                        textAlign: TextAlign.right,
+                    // عرض السعر في سطر واحد - العملة مرة واحدة فقط
+                    Container(
+                      constraints: BoxConstraints(maxWidth: cardWidth * 0.9),
+                      child: hasValidDiscount
+                          ? Row(
+                        mainAxisAlignment: MainAxisAlignment.start,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              "$formattedPriceAfterDiscount ${S.of(context).SYP}",
+                              style: TextStyle(
+                                fontSize: cardHeight * 0.05,
+                                fontWeight: FontWeight.bold,
+                                color: const Color(0xffFF580E),
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                              softWrap: false,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              formattedOriginalPrice,
+                              style: TextStyle(
+                                fontSize: cardHeight * 0.04,
+                                color: Colors.grey[600],
+                                decoration: TextDecoration.lineThrough,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                              softWrap: false,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              "$formattedDiscount%",
+                              style: TextStyle(
+                                fontSize: cardHeight * 0.04,
+                                color: KprimaryColor,
+                                fontWeight: FontWeight.bold,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                              softWrap: false,
+                            ),
+                          ),
+                        ],
+                      )
+                          : Text(
+                        "$formattedPriceAfterDiscount ${S.of(context).SYP}",
                         style: TextStyle(
                           fontSize: cardHeight * 0.05,
                           fontWeight: FontWeight.bold,
                           color: const Color(0xffFF580E),
                         ),
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
                       ),
                     ),
                     const Spacer(),
-                    ElevatedButton(
-                      onPressed: isOutOfStock
-                          ? null
-                          : () => context.read<CartCubit>().toggleCartWithApi(product.id, productMap),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: isOutOfStock
-                            ? const Color.fromRGBO(128, 128, 128, 0.3)
-                            : isAdded
-                            ? const Color.fromRGBO(128, 128, 128, 0.3)
-                            : const Color(0xffFF580E),
-                        minimumSize: Size(double.infinity, cardHeight * 0.14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(cardWidth * 0.15),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        onPressed: isOutOfStock
+                            ? null
+                            : () => context.read<CartCubit>().toggleCartWithApi(product.id, productMap),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: isOutOfStock
+                              ? const Color.fromRGBO(128, 128, 128, 0.3)
+                              : isAdded
+                              ? const Color.fromRGBO(128, 128, 128, 0.3)
+                              : const Color(0xffFF580E),
+                          minimumSize: Size(double.infinity, cardHeight * 0.14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(cardWidth * 0.15),
+                          ),
                         ),
-                      ),
-                      child: Text(
-                        isOutOfStock
-                            ? S.of(context).NotAvailable
-                            : isAdded
-                            ? S.of(context).addedToCart
-                            : S.of(context).AddtoCart,
-                        style: TextStyle(
-                          fontSize: cardHeight * 0.045,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
+                        child: Text(
+                          isOutOfStock
+                              ? S.of(context).NotAvailable
+                              : isAdded
+                              ? S.of(context).addedToCart
+                              : S.of(context).AddtoCart,
+                          style: TextStyle(
+                            fontSize: cardHeight * 0.045,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
                         ),
                       ),
                     ),
@@ -746,6 +867,7 @@ class _CategoryPageState extends State<CategoryPage> {
       ),
     );
   }
+  // ==================== نهاية بناء بطاقة المنتج ====================
 
   Widget buildEmptyState() {
     final screenWidth = MediaQuery.of(context).size.width;

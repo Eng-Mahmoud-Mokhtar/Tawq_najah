@@ -791,7 +791,7 @@ class _AdsDetailsState extends State<AdsDetails> {
                             if (discount > 0 && priceAfter < originalPrice) ...[
                               const SizedBox(width: 8),
                               Text(
-                                "$originalPrice $currency",
+                                "$originalPrice",
                                 style: TextStyle(
                                   fontSize: screenWidth * 0.035,
                                   color: Colors.grey[600],
