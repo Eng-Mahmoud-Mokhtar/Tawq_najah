@@ -988,63 +988,6 @@ class _NotificationsPageContentState extends State<_NotificationsPageContent> {
                 ),
               ),
             ],
-            SizedBox(height: screenHeight * 0.02),
-            if (!isError)
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () {
-                    Navigator.pushReplacement(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => const HomeStructure(),
-                      ),
-                    );
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: KprimaryColor,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
-                  child: SizedBox(
-                    height: screenWidth * 0.12,
-                    child: Center(
-                      child: Text(
-                        S.of(context).browseProducts,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: screenWidth * 0.03,
-                          fontWeight: FontWeight.bold,
-                          color: SecoundColor,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            if (isError && onRetry != null)
-              ElevatedButton(
-                onPressed: onRetry,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: KprimaryColor,
-                  padding: EdgeInsets.symmetric(
-                    horizontal: screenWidth * 0.08,
-                    vertical: screenHeight * 0.015,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-                child: Text(
-                  S.of(context).tryAgain,
-                  style: TextStyle(
-                    color: SecoundColor,
-                    fontSize: screenWidth * 0.035,
-                  ),
-                ),
-              ),
-            SizedBox(height: screenHeight * 0.1),
           ],
         ),
       ),

@@ -110,6 +110,9 @@ class MessageLookup extends MessageLookupByLibrary {
       "تأكيد رقم الهاتف",
     ),
     "accessoriesCategory": MessageLookupByLibrary.simpleMessage("إكسسوارات"),
+    "accountAlreadyExists": MessageLookupByLibrary.simpleMessage(
+      "رقم الحساب موجود بالفعل",
+    ),
     "accountHolder": MessageLookupByLibrary.simpleMessage("اسم صاحب الحساب"),
     "accountHolderName": MessageLookupByLibrary.simpleMessage(
       "اسم صاحب الحساب",
@@ -595,6 +598,10 @@ class MessageLookup extends MessageLookupByLibrary {
     "mustAcceptTerms": MessageLookupByLibrary.simpleMessage(
       "يجب الموافقة على الشروط قبل المتابعة.",
     ),
+    "mustBe14Digits": MessageLookupByLibrary.simpleMessage("يجب أن يكون 14 "),
+    "mustContainNumbersOnly": MessageLookupByLibrary.simpleMessage(
+      "يجب أن يتكون من أرقام فقط",
+    ),
     "mustLoginForSupport": MessageLookupByLibrary.simpleMessage(
       "يجب تسجيل الدخول لتتمكن من تقديم طلب دعم عيني",
     ),
@@ -615,6 +622,9 @@ class MessageLookup extends MessageLookupByLibrary {
     "no": MessageLookupByLibrary.simpleMessage("لا"),
     "noAdsYet": MessageLookupByLibrary.simpleMessage(
       "لا توجد إعلانات حتى الآن",
+    ),
+    "noChangesDetected": MessageLookupByLibrary.simpleMessage(
+      "لم يتم اكتشاف أي تغييرات لحفظها",
     ),
     "noCharitiesAvailable": MessageLookupByLibrary.simpleMessage(
       "لا يوجد جمعيات متاحة حالياً",
@@ -980,6 +990,7 @@ class MessageLookup extends MessageLookupByLibrary {
     ),
     "unknown": MessageLookupByLibrary.simpleMessage("غير معروف"),
     "unnamedProduct": MessageLookupByLibrary.simpleMessage("منتج بدون اسم"),
+    "unpaid": MessageLookupByLibrary.simpleMessage("غير مدفوع"),
     "unsupportedPlatform": MessageLookupByLibrary.simpleMessage(
       "يوجد خطأ أو المنصة غير مدعومة",
     ),
@@ -1005,6 +1016,9 @@ class MessageLookup extends MessageLookupByLibrary {
     "verify": MessageLookupByLibrary.simpleMessage("تحقق"),
     "verifying": MessageLookupByLibrary.simpleMessage("جارٍ التحقق..."),
     "visa": MessageLookupByLibrary.simpleMessage("فيزا"),
+    "visaUpdated": MessageLookupByLibrary.simpleMessage(
+      "تم تحديث الحساب البنكي بنجاح!",
+    ),
     "wallet": MessageLookupByLibrary.simpleMessage("المحفظة"),
     "withdrawEarnings": MessageLookupByLibrary.simpleMessage("سحب الأرباح"),
     "withdrawnAmount": MessageLookupByLibrary.simpleMessage("تم سحب"),

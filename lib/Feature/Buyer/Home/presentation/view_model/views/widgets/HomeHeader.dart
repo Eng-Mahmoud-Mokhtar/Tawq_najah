@@ -127,11 +127,8 @@ class HomeHeader extends StatelessWidget {
           ),
 
           // ================= NOTIFICATION ICON WITH BADGE =================
-          // ✅ BlocBuilder مع buildWhen محسن للتحديث الفوري
           BlocBuilder<NotificationCubit, NotificationState>(
             buildWhen: (previous, current) {
-              // ✅ يتحدث عند أي تغيير في الـ state
-              // هذا يضمن تحديث الـ Badge فوراً عند وصول إشعار جديد
               return current is NotificationLoaded ||
                   current is NotificationOperationLoading ||
                   current is NotificationOperationSuccess;
@@ -164,7 +161,6 @@ class HomeHeader extends StatelessWidget {
                     onPressed: onNotificationPressed,
                   ),
 
-                  // 🔴 BADGE - يظهر فقط إذا فيه إشعارات غير مقروءة
                   if (unreadCount > 0 && !isLoading)
                     Positioned(
                       top: 2,

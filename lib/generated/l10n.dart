@@ -4938,6 +4938,61 @@ class S {
   String get pleaseWait {
     return Intl.message('Please wait', name: 'pleaseWait', desc: '', args: []);
   }
+
+  /// `Must be exactly 14 digits`
+  String get mustBe14Digits {
+    return Intl.message(
+      'Must be exactly 14 digits',
+      name: 'mustBe14Digits',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Must contain numbers only`
+  String get mustContainNumbersOnly {
+    return Intl.message(
+      'Must contain numbers only',
+      name: 'mustContainNumbersOnly',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `No changes detected to save`
+  String get noChangesDetected {
+    return Intl.message(
+      'No changes detected to save',
+      name: 'noChangesDetected',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Account number already exists`
+  String get accountAlreadyExists {
+    return Intl.message(
+      'Account number already exists',
+      name: 'accountAlreadyExists',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Bank account updated successfully!`
+  String get visaUpdated {
+    return Intl.message(
+      'Bank account updated successfully!',
+      name: 'visaUpdated',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Unpaid`
+  String get unpaid {
+    return Intl.message('Unpaid', name: 'unpaid', desc: '', args: []);
+  }
 }
 
 class AppLocalizationDelegate extends LocalizationsDelegate<S> {

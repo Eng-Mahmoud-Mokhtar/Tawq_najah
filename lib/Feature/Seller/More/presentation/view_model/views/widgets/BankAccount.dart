@@ -1,28 +1,13 @@
-import 'dart:io';
-
+import 'dart:async';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
-import 'package:tawqalnajah/Core/Widgets/AppBar.dart';
-
-import '../../../../../../../Core/Widgets/Button.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shimmer/shimmer.dart';
+import '../../../../../../../Core/Services/api_constants.dart';
+import '../../../../../../../Core/Widgets/AppBar.dart';
 import '../../../../../../../Core/utiles/Colors.dart';
 import '../../../../../../../generated/l10n.dart';
-
-enum BeneficiaryType { individual, company }
-
-class CountryOption {
-  final String code;
-  final String nameAr;
-  final bool usesIban;
-  final bool isSaudi;
-
-  const CountryOption({
-    required this.code,
-    required this.nameAr,
-    required this.usesIban,
-    required this.isSaudi,
-  });
-}
 
 class BankAccountPage extends StatefulWidget {
   const BankAccountPage({super.key});
@@ -32,429 +17,615 @@ class BankAccountPage extends StatefulWidget {
 }
 
 class _BankAccountPageState extends State<BankAccountPage> {
-  final _formKey = GlobalKey<FormState>();
-  final ImagePicker _picker = ImagePicker();
+  final TextEditingController _accountNumberController = TextEditingController();
+  final FlutterSecureStorage _storage = const FlutterSecureStorage();
+  final FocusNode _focusNode = FocusNode();
+  final Dio _dio = Dio();
+  CancelToken _cancelToken = CancelToken();
 
-  final TextEditingController _bankNameController = TextEditingController();
-  final TextEditingController _accountNameController = TextEditingController();
-  final TextEditingController _phoneController = TextEditingController();
-  final TextEditingController _accountIdController = TextEditingController(); // IBAN or Account Number
-  final TextEditingController _swiftController = TextEditingController();
-
-  File? _proofImage;
-
-  bool _isSubmitted = false;
-  bool _autoValidate = false;
-
-  BeneficiaryType _beneficiaryType = BeneficiaryType.individual;
-
-  final List<CountryOption> _countries = const [
-    CountryOption(code: "SA", nameAr: "السعودية", usesIban: true, isSaudi: true),
-    CountryOption(code: "AE", nameAr: "الإمارات", usesIban: true, isSaudi: false),
-    CountryOption(code: "EG", nameAr: "مصر", usesIban: true, isSaudi: false),
-    CountryOption(code: "JO", nameAr: "الأردن", usesIban: true, isSaudi: false),
-    CountryOption(code: "KW", nameAr: "الكويت", usesIban: true, isSaudi: false),
-    CountryOption(code: "QA", nameAr: "قطر", usesIban: true, isSaudi: false),
-    CountryOption(code: "BH", nameAr: "البحرين", usesIban: true, isSaudi: false),
-    CountryOption(code: "OM", nameAr: "عُمان", usesIban: true, isSaudi: false),
-    CountryOption(code: "MA", nameAr: "المغرب", usesIban: true, isSaudi: false),
-    CountryOption(code: "TN", nameAr: "تونس", usesIban: true, isSaudi: false),
-    CountryOption(code: "DZ", nameAr: "الجزائر", usesIban: false, isSaudi: false),
-    CountryOption(code: "IQ", nameAr: "العراق", usesIban: false, isSaudi: false),
-  ];
-
-  late CountryOption _selectedCountry;
-
-  bool _internationalTransfer = false;
+  bool _isLoading = false;
+  bool _isFetching = true;
+  bool _isSaved = false;
+  bool _isEditing = false;
+  String? _savedAccountNumber;
+  String? _originalAccountNumber;
+  String? _errorMessage;
+  bool _hasConnectionError = false;
 
   @override
   void initState() {
     super.initState();
-    _selectedCountry = _countries.first; // default: Saudi
-    _internationalTransfer = !_selectedCountry.isSaudi;
-
-    _bankNameController.addListener(_rebuild);
-    _accountNameController.addListener(_rebuild);
-    _phoneController.addListener(_rebuild);
-    _accountIdController.addListener(_rebuild);
-    _swiftController.addListener(_rebuild);
-  }
-
-  void _rebuild() {
-    if (mounted) setState(() {});
+    _fetchAccountDetails();
+    _accountNumberController.addListener(_formatAccountNumber);
   }
 
   @override
   void dispose() {
-    _bankNameController.removeListener(_rebuild);
-    _accountNameController.removeListener(_rebuild);
-    _phoneController.removeListener(_rebuild);
-    _accountIdController.removeListener(_rebuild);
-    _swiftController.removeListener(_rebuild);
-
-    _bankNameController.dispose();
-    _accountNameController.dispose();
-    _phoneController.dispose();
-    _accountIdController.dispose();
-    _swiftController.dispose();
+    _focusNode.dispose();
+    _accountNumberController.removeListener(_formatAccountNumber);
+    _accountNumberController.dispose();
+    if (!_cancelToken.isCancelled) {
+      _cancelToken.cancel("Disposed");
+    }
     super.dispose();
   }
 
-  Future<void> _pickProofImage() async {
-    final pickedFile = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 85);
-    if (pickedFile != null) {
-      setState(() => _proofImage = File(pickedFile.path));
+  // ================= FORMAT ACCOUNT NUMBER LIKE VISA CARD =================
+  void _formatAccountNumber() {
+    if (!_isEditing) return;
+
+    String text = _accountNumberController.text.replaceAll(' ', '');
+    if (text.length > 14) {
+      text = text.substring(0, 14);
+    }
+
+    String formatted = '';
+    for (int i = 0; i < text.length; i++) {
+      if (i == 4 || i == 8 || i == 12) {
+        formatted += ' ';
+      }
+      formatted += text[i];
+    }
+
+    if (_accountNumberController.text != formatted) {
+      _accountNumberController.value = TextEditingValue(
+        text: formatted,
+        selection: TextSelection.collapsed(offset: formatted.length),
+      );
     }
   }
 
-  String _normalizeIban(String input) =>
-      input.replaceAll(' ', '').replaceAll('-', '').trim().toUpperCase();
-
-  bool _looksLikeSwift(String input) {
-    final swift = input.trim().toUpperCase();
-    final reg = RegExp(r'^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?$');
-    return reg.hasMatch(swift);
+  // ================= START EDIT =================
+  void _startEdit() {
+    setState(() {
+      _isEditing = true;
+      _originalAccountNumber = _savedAccountNumber;
+      _accountNumberController.text = _savedAccountNumber != null
+          ? _formatDisplayNumber(_savedAccountNumber!)
+          : '';
+      _errorMessage = null;
+    });
+    _focusNode.requestFocus();
   }
 
-  bool _looksLikeSaudiPhone(String input) {
-    final digits = input.replaceAll(RegExp(r'\D'), '');
-    if (digits.length == 10 && digits.startsWith('05')) return true;
-    if (digits.length == 9 && digits.startsWith('5')) return true;
+  // ================= CANCEL EDIT =================
+  void _cancelEdit() {
+    setState(() {
+      _isEditing = false;
+      _accountNumberController.text = _maskAccountNumber(_savedAccountNumber ?? '');
+      _errorMessage = null;
+    });
+    _focusNode.unfocus();
+  }
+
+  // ================= TOKEN =================
+  Future<String?> _getToken() async {
+    try {
+      String? token = await _storage.read(key: 'user_token');
+      if (token == null || token.isEmpty) {
+        token = await _storage.read(key: 'token');
+      }
+      if (token == null || token.isEmpty) {
+        token = await _storage.read(key: 'access_token');
+      }
+      return token;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // ================= FORMAT DISPLAY NUMBER =================
+  String _formatDisplayNumber(String number) {
+    if (number.isEmpty) return '';
+    final cleanNumber = number.replaceAll(' ', '');
+    if (cleanNumber.length != 14) return number;
+
+    return '${cleanNumber.substring(0, 4)} ${cleanNumber.substring(4, 8)} ${cleanNumber.substring(8, 12)} ${cleanNumber.substring(12, 14)}';
+  }
+
+  // ================= MASK ACCOUNT NUMBER =================
+  String _maskAccountNumber(String number) {
+    if (number.isEmpty) return '';
+    final cleanNumber = number.replaceAll(' ', '');
+    if (cleanNumber.length != 14) return '';
+
+    final masked = '**** **** **** ${cleanNumber.substring(12, 14)}';
+    return masked;
+  }
+
+  // ================= VALIDATE ACCOUNT NUMBER =================
+  String? _validateAccountNumber(String? value) {
+    if (value == null || value.isEmpty) {
+      return S.current.fieldRequired;
+    }
+    final trimmed = value.trim().replaceAll(' ', '');
+    if (trimmed.length != 14) {
+      return '${S.current.accountNumber} ${S.current.mustBe14Digits}';
+    }
+    if (!RegExp(r'^\d{14}$').hasMatch(trimmed)) {
+      return '${S.current.accountNumber} ${S.current.mustContainNumbersOnly}';
+    }
+    return null;
+  }
+
+  // ================= GET CLEAN NUMBER =================
+  String _getCleanNumber() {
+    return _accountNumberController.text.trim().replaceAll(' ', '');
+  }
+
+  // ================= CHECK IF NUMBER CHANGED =================
+  bool _hasNumberChanged() {
+    if (_savedAccountNumber == null && _getCleanNumber().isNotEmpty) return true;
+    if (_savedAccountNumber != null && _savedAccountNumber != _getCleanNumber()) return true;
     return false;
   }
 
-  String _accountIdTitle(S s) {
-    if (_selectedCountry.usesIban) return s.ibanNumber;
-    return "رقم الحساب البنكي";
-  }
+  // ================= FETCH ACCOUNT DETAILS =================
+  Future<void> _fetchAccountDetails() async {
+    setState(() {
+      _isFetching = true;
+      _errorMessage = null;
+      _hasConnectionError = false;
+    });
 
-  String _accountIdHint() {
-    if (_selectedCountry.isSaudi) return "SA1234 5678 9012 3456 7890 12";
-    if (_selectedCountry.usesIban) return "IBAN";
-    return "مثال: 1234567890";
-  }
+    try {
+      final token = await _getToken();
+      if (token == null || token.isEmpty) {
+        setState(() {
+          _errorMessage = S.current.pleaseLoginFirst;
+          _isFetching = false;
+        });
+        return;
+      }
 
-  bool _shouldShowSwift() {
-    if (!_selectedCountry.isSaudi) return true;
-    return _internationalTransfer;
-  }
+      if (!_cancelToken.isCancelled) _cancelToken.cancel('cancelling previous');
+      _cancelToken = CancelToken();
 
-  void _onSubmit(S s, double w) {
-    setState(() => _autoValidate = true);
-
-    final valid = _formKey.currentState?.validate() ?? false;
-    final hasProof = _proofImage != null;
-
-    if (!hasProof) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            "من فضلك ارفع إثبات ملكية الحساب.",
-            style: TextStyle(fontSize: w * 0.03),
-          ),
-          backgroundColor: const Color(0xffDD0C0C),
+      final response = await _dio.get(
+        '${ApiConstants.baseUrl}/user/saller-show-account-details',
+        options: Options(
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Accept': 'application/json',
+          },
         ),
+        cancelToken: _cancelToken,
       );
+
+      if (response.statusCode == 200) {
+        final data = response.data as Map<String, dynamic>;
+        if (data['status'] == 200 && data['data'] != null) {
+          final accountNumber = data['data']['account_number'];
+          if (accountNumber != null && accountNumber.toString().isNotEmpty) {
+            final fullNumber = accountNumber.toString().replaceAll(' ', '');
+            setState(() {
+              _savedAccountNumber = fullNumber;
+              _accountNumberController.text = _maskAccountNumber(fullNumber);
+              _isSaved = true;
+              _isEditing = false;
+              _isFetching = false;
+            });
+            return;
+          }
+        }
+      }
+      setState(() {
+        _isSaved = false;
+        _isFetching = false;
+      });
+    } catch (e) {
+      if (e is DioException && e.type == DioExceptionType.cancel) return;
+      setState(() {
+        _isFetching = false;
+        _hasConnectionError = true;
+        _errorMessage = _getUserFriendlyErrorMessage(e.toString());
+      });
+    }
+  }
+
+  String _getUserFriendlyErrorMessage(String technicalMessage) {
+    final lowerMessage = technicalMessage.toLowerCase();
+
+    if (lowerMessage.contains('timeout') || lowerMessage.contains('timed out')) {
+      return S.current.connectionTimeout;
+    } else if (lowerMessage.contains('no internet') || lowerMessage.contains('network')) {
+      return S.current.connectionError;
+    } else if (lowerMessage.contains('server') || lowerMessage.contains('500') || lowerMessage.contains('502')) {
+      return S.current.serverError;
+    } else if (lowerMessage.contains('unauthorized') || lowerMessage.contains('401')) {
+      return S.current.sessionExpired;
+    } else if (lowerMessage.contains('token') || lowerMessage.contains('login')) {
+      return S.current.pleaseLoginFirst;
+    }
+
+    return S.current.defaultError;
+  }
+
+  // ================= UPDATE ACCOUNT NUMBER =================
+  Future<void> _updateAccountNumber() async {
+    // التحقق من تغيير الرقم
+    if (!_hasNumberChanged()) {
+      setState(() {
+        _errorMessage = S.current.noChangesDetected;
+        _isEditing = false;
+        _accountNumberController.text = _maskAccountNumber(_savedAccountNumber ?? '');
+      });
+      _focusNode.unfocus();
       return;
     }
 
-    if (!valid) return;
+    final accountNumber = _getCleanNumber();
+    final validationError = _validateAccountNumber(accountNumber);
+    if (validationError != null) {
+      setState(() {
+        _errorMessage = validationError;
+      });
+      return;
+    }
 
-    setState(() => _isSubmitted = true);
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          s.bankSubmittedSuccessfully,
-          style: TextStyle(fontSize: w * 0.03),
+    try {
+      final token = await _getToken();
+      if (token == null || token.isEmpty) {
+        setState(() {
+          _errorMessage = S.current.pleaseLoginFirst;
+          _isLoading = false;
+        });
+        return;
+      }
+
+      final response = await _dio.post(
+        '${ApiConstants.baseUrl}/user/saller-edit-account-details',
+        data: {'account_number': accountNumber},
+        options: Options(
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Accept': 'application/json',
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
         ),
-        backgroundColor: KprimaryColor,
+      );
+
+      final data = response.data as Map<String, dynamic>;
+
+      if (response.statusCode == 200 && data['status'] == 200) {
+        setState(() {
+          _savedAccountNumber = accountNumber;
+          _accountNumberController.text = _maskAccountNumber(accountNumber);
+          _isSaved = true;
+          _isEditing = false;
+          _errorMessage = null;
+          _isLoading = false;
+        });
+
+        // ✅ التعديل رقم 1: إضافة debugPrint واستخدام الرسالة المترجمة في الـ Dialog
+        debugPrint('API Success Message: ${data['message']}');
+        _showSuccessDialog(S.current.visaUpdated);
+      } else {
+        // ✅ التعديل رقم 2: إضافة debugPrint للخطأ
+        String errorMessage = _handleApiError(data);
+        debugPrint('API Error Message: ${data['message']}');
+        setState(() {
+          _errorMessage = errorMessage;
+          _isLoading = false;
+        });
+        _showErrorDialog(errorMessage);
+      }
+    } on DioException catch (e) {
+      String errorMessage = _handleDioError(e);
+      setState(() {
+        _errorMessage = errorMessage;
+        _isLoading = false;
+      });
+      _showErrorDialog(errorMessage);
+    } catch (e) {
+      setState(() {
+        _errorMessage = S.current.serverError;
+        _isLoading = false;
+      });
+      _showErrorDialog(S.current.serverError);
+    }
+  }
+
+  // ================= SAVE NEW ACCOUNT NUMBER =================
+  Future<void> _saveAccountNumber() async {
+    final accountNumber = _getCleanNumber();
+    final validationError = _validateAccountNumber(accountNumber);
+    if (validationError != null) {
+      setState(() {
+        _errorMessage = validationError;
+      });
+      return;
+    }
+
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final token = await _getToken();
+      if (token == null || token.isEmpty) {
+        setState(() {
+          _errorMessage = S.current.pleaseLoginFirst;
+          _isLoading = false;
+        });
+        return;
+      }
+
+      final response = await _dio.post(
+        '${ApiConstants.baseUrl}/user/saller-add-account-details',
+        data: {'account_number': accountNumber},
+        options: Options(
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Accept': 'application/json',
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+        ),
+      );
+
+      final data = response.data as Map<String, dynamic>;
+
+      if (response.statusCode == 200 && data['status'] == 200) {
+        setState(() {
+          _savedAccountNumber = accountNumber;
+          _accountNumberController.text = _maskAccountNumber(accountNumber);
+          _isSaved = true;
+          _isEditing = false;
+          _errorMessage = null;
+          _isLoading = false;
+        });
+
+        // ✅ التعديل رقم 3: إضافة debugPrint واستخدام الرسالة المترجمة في الـ Dialog
+        debugPrint('API Success Message: ${data['message']}');
+        _showSuccessDialog(S.current.visaUpdated);
+      } else {
+        // ✅ التعديل رقم 4: إضافة debugPrint للخطأ
+        String errorMessage = _handleApiError(data);
+        debugPrint('API Error Message: ${data['message']}');
+        setState(() {
+          _errorMessage = errorMessage;
+          _isLoading = false;
+        });
+        _showErrorDialog(errorMessage);
+      }
+    } on DioException catch (e) {
+      String errorMessage = _handleDioError(e);
+      setState(() {
+        _errorMessage = errorMessage;
+        _isLoading = false;
+      });
+      _showErrorDialog(errorMessage);
+    } catch (e) {
+      setState(() {
+        _errorMessage = S.current.serverError;
+        _isLoading = false;
+      });
+      _showErrorDialog(S.current.serverError);
+    }
+  }
+
+  // ================= HANDLE API ERRORS =================
+  String _handleApiError(Map<String, dynamic> data) {
+    // التحقق من وجود رسالة خطأ محددة من السيرفر
+    if (data['message'] != null) {
+      String message = data['message'].toString();
+
+      // ترجمة رسائل الخطأ الشائعة من السيرفر
+      if (message.contains('validation.digits')) {
+        return '${S.current.accountNumber} ${S.current.mustBe14Digits}';
+      }
+      if (message.contains('already exists') || message.contains('موجود')) {
+        return S.current.accountAlreadyExists;
+      }
+      if (message.contains('No changes') || message.contains('نفس')) {
+        return S.current.noChangesDetected;
+      }
+      if (message.contains('required') || message.contains('مطلوب')) {
+        return S.current.fieldRequired;
+      }
+
+      return message;
+    }
+
+    // التحقق من وجود أخطاء في الحقول
+    if (data['errors'] != null) {
+      if (data['errors']['account_number'] != null) {
+        String error = data['errors']['account_number'][0];
+        if (error == 'validation.digits') {
+          return '${S.current.accountNumber} ${S.current.mustBe14Digits}';
+        }
+        return error;
+      }
+    }
+
+    return S.current.defaultError;
+  }
+
+  String _handleDioError(DioException e) {
+    if (e.response != null) {
+      // محاولة استخراج رسالة الخطأ من استجابة السيرفر
+      try {
+        final data = e.response?.data as Map<String, dynamic>;
+        if (data['message'] != null) {
+          return data['message'].toString();
+        }
+        if (data['errors'] != null) {
+          return S.current.validationError;
+        }
+      } catch (_) {}
+
+      // أخطاء HTTP
+      switch (e.response?.statusCode) {
+        case 400:
+          return S.current.invalidData;
+        case 401:
+          return S.current.sessionExpired;
+        case 403:
+          return S.current.forbidden;
+        case 404:
+          return S.current.accountNotFound;
+        case 500:
+        case 502:
+        case 503:
+          return S.current.serverError;
+        default:
+          return S.current.defaultError;
+      }
+    } else if (e.type == DioExceptionType.connectionTimeout) {
+      return S.current.connectionTimeout;
+    } else if (e.type == DioExceptionType.receiveTimeout) {
+      return S.current.connectionTimeout;
+    } else if (e.type == DioExceptionType.connectionError) {
+      return S.current.connectionError;
+    } else if (e.type == DioExceptionType.cancel) {
+      return S.current.requestCancelled;
+    }
+
+    return S.current.defaultError;
+  }
+
+  // ================= SHOW SUCCESS DIALOG =================
+  void _showSuccessDialog(String message) {
+    final screenWidth = MediaQuery.of(context).size.width;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(screenWidth * 0.03),
+        ),
+        title: Row(
+          children: [
+            Icon(Icons.check_circle, color: Colors.green, size: screenWidth * 0.06),
+            SizedBox(width: screenWidth * 0.02),
+            Text(
+              S.current.successTitle,
+              style: TextStyle(
+                fontSize: screenWidth * 0.04,
+                fontWeight: FontWeight.bold,
+                color: KprimaryText,
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          message,
+          style: TextStyle(fontSize: screenWidth * 0.035),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(
+              S.current.ok,
+              style: TextStyle(color: KprimaryColor, fontSize: screenWidth * 0.035),
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final w = MediaQuery.of(context).size.width;
-    final h = MediaQuery.of(context).size.height;
-    final s = S.of(context);
+  // ================= SHOW ERROR DIALOG =================
+  void _showErrorDialog(String message) {
+    final screenWidth = MediaQuery.of(context).size.width;
 
-    return Scaffold(
-      backgroundColor: const Color(0xfffafafa),
-      appBar: CustomAppBar(title: s.bankAccount),
-      body: SingleChildScrollView(
-        padding: EdgeInsets.symmetric(horizontal: w * 0.04, vertical: h * 0.02),
-        child: Form(
-          key: _formKey,
-          autovalidateMode: _autoValidate ? AutovalidateMode.onUserInteraction : AutovalidateMode.disabled,
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(screenWidth * 0.03),
+        ),
+        title: Row(
+          children: [
+            Icon(Icons.error_outline, color: Colors.red, size: screenWidth * 0.06),
+            SizedBox(width: screenWidth * 0.02),
+            Text(
+              S.current.error,
+              style: TextStyle(
+                fontSize: screenWidth * 0.04,
+                fontWeight: FontWeight.bold,
+                color: Colors.red,
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          message,
+          style: TextStyle(fontSize: screenWidth * 0.035),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(
+              S.current.ok,
+              style: TextStyle(color: KprimaryColor, fontSize: screenWidth * 0.035),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ================= BUILD ERROR STATE =================
+  Widget _buildErrorState(BuildContext context) {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final screenHeight = MediaQuery.of(context).size.height;
+
+    return SingleChildScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      child: SizedBox(
+        height: screenHeight * 0.8,
+        child: Center(
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              // الدولة
-              _buildDropdownField(
-                title: "الدولة",
-                w: w,
-                h: h,
-                child: Theme(
-                  data: Theme.of(context).copyWith(
-                    canvasColor: Colors.white, // خلفية قائمة الخيارات
-                  ),
-                  child: DropdownButtonFormField<CountryOption>(
-                    value: _selectedCountry,
-                    dropdownColor: Colors.white, // خلفية الدروب داون نفسها
-                    decoration: _inputDecoration(hint: "اختر الدولة", w: w),
-                    items: _countries
-                        .map(
-                          (c) => DropdownMenuItem(
-                        value: c,
-                        child: Text(
-                          c.nameAr,
-                          style: TextStyle(
-                            fontSize: w * 0.035,
-                            color: KprimaryText,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    )
-                        .toList(),
-                    onChanged: (value) {
-                      if (value == null) return;
-                      setState(() {
-                        _selectedCountry = value;
-                        _internationalTransfer = !_selectedCountry.isSaudi;
-                        _accountIdController.clear();
-                        _swiftController.clear();
-                      });
-                    },
-                  ),
-                ),
+              SizedBox(height: screenHeight * 0.04),
+              Icon(
+                Icons.network_check,
+                color: Colors.grey,
+                size: screenWidth * 0.15,
               ),
-              SizedBox(height: h * 0.02),
-
-              // نوع المستفيد
-              _buildDropdownField(
-                title: "نوع المستفيد",
-                w: w,
-                h: h,
-                child: Theme(
-                  data: Theme.of(context).copyWith(
-                    canvasColor: Colors.white,
-                  ),
-                  child: DropdownButtonFormField<BeneficiaryType>(
-                    value: _beneficiaryType,
-                    dropdownColor: Colors.white,
-                    decoration: _inputDecoration(hint: "اختر النوع", w: w),
-                    items: const [
-                      DropdownMenuItem(value: BeneficiaryType.individual, child: Text("فرد")),
-                      DropdownMenuItem(value: BeneficiaryType.company, child: Text("شركة")),
-                    ],
-                    onChanged: (value) {
-                      if (value == null) return;
-                      setState(() => _beneficiaryType = value);
-                    },
-                  ),
-                ),
-              ),
-              SizedBox(height: h * 0.02),
-
-              _buildField(
-                title: s.bankName,
-                hint: s.enterBankName,
-                controller: _bankNameController,
-                w: w,
-                h: h,
-                validator: (value) {
-                  if (value == null || value.trim().isEmpty) return "اسم البنك مطلوب";
-                  if (value.trim().length < 2) return "اسم البنك غير صحيح";
-                  return null;
-                },
-              ),
-              SizedBox(height: h * 0.02),
-
-              _buildField(
-                title: s.accountHolderName,
-                hint: s.enterFullBankName,
-                controller: _accountNameController,
-                w: w,
-                h: h,
-                validator: (value) {
-                  if (value == null || value.trim().isEmpty) return "اسم صاحب الحساب مطلوب";
-                  final v = value.trim();
-                  if (v.length < 6) return "اكتب الاسم بالكامل";
-                  return null;
-                },
-              ),
-              SizedBox(height: h * 0.02),
-
-              // التحويل الدولي (لو السعودية)
-              if (_selectedCountry.isSaudi) ...[
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    "تحويل دولي (يتطلب SWIFT)",
-                    style: TextStyle(
-                      color: KprimaryText,
-                      fontSize: w * 0.035,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  value: _internationalTransfer,
-                  onChanged: (v) => setState(() {
-                    _internationalTransfer = v;
-                    _swiftController.clear();
-                  }),
-                ),
-                SizedBox(height: h * 0.01),
-              ],
-
-              _buildField(
-                title: _accountIdTitle(s),
-                hint: _accountIdHint(),
-                controller: _accountIdController,
-                w: w,
-                h: h,
-                keyboardType: TextInputType.text,
-                validator: (value) {
-                  if (value == null || value.trim().isEmpty) {
-                    return _selectedCountry.usesIban ? "رقم الآيبان مطلوب" : "رقم الحساب مطلوب";
-                  }
-
-                  if (_selectedCountry.usesIban) {
-                    final iban = _normalizeIban(value);
-                    if (iban.length < 15 || iban.length > 34) return "IBAN غير صحيح";
-                    if (_selectedCountry.isSaudi) {
-                      if (!iban.startsWith('SA') || iban.length != 24) return "IBAN سعودي غير صحيح";
-                    } else {
-                      if (!RegExp(r'^[A-Z]{2}[0-9A-Z]+$').hasMatch(iban)) return "IBAN غير صحيح";
-                    }
-                  } else {
-                    final digits = value.replaceAll(RegExp(r'\D'), '');
-                    if (digits.length < 8) return "رقم الحساب قصير";
-                  }
-                  return null;
-                },
-              ),
-              SizedBox(height: h * 0.02),
-
-              if (_shouldShowSwift()) ...[
-                _buildField(
-                  title: "SWIFT / BIC",
-                  hint: "مثل: NCBKSAJE",
-                  controller: _swiftController,
-                  w: w,
-                  h: h,
-                  validator: (value) {
-                    if (!_shouldShowSwift()) return null;
-                    if (value == null || value.trim().isEmpty) return "SWIFT مطلوب للتحويل الدولي";
-                    if (!_looksLikeSwift(value)) return "SWIFT غير صحيح";
-                    return null;
-                  },
-                ),
-                SizedBox(height: h * 0.02),
-              ],
-
-              _buildField(
-                title: s.linkedPhoneNumber,
-                hint: s.enterRegisteredPhone,
-                controller: _phoneController,
-                w: w,
-                h: h,
-                keyboardType: TextInputType.phone,
-                validator: (value) {
-                  if (value == null || value.trim().isEmpty) return "رقم الجوال مطلوب";
-                  final digits = value.replaceAll(RegExp(r'\D'), '');
-
-                  if (_selectedCountry.isSaudi) {
-                    if (!_looksLikeSaudiPhone(value)) return "رقم جوال سعودي غير صحيح";
-                  } else {
-                    if (digits.length < 8 || digits.length > 15) return "رقم الجوال غير صحيح";
-                  }
-                  return null;
-                },
-              ),
-              SizedBox(height: h * 0.03),
-
+              SizedBox(height: screenHeight * 0.02),
               Text(
-                s.proofOfOwnership,
+                S.current.connectionTimeout,
                 style: TextStyle(
-                  color: KprimaryText,
-                  fontSize: w * 0.035,
-                  fontWeight: FontWeight.bold,
+                  fontSize: screenWidth * 0.035,
+                  color: Colors.grey,
+                  fontWeight: FontWeight.w600,
                 ),
+                textAlign: TextAlign.center,
               ),
-              SizedBox(height: h * 0.01),
-              InkWell(
-                onTap: _pickProofImage,
-                child: Container(
-                  height: w * 0.3,
-                  width: w,
-                  decoration: BoxDecoration(
-                    color: const Color(0xffFAFAFA),
-                    borderRadius: BorderRadius.circular(w * 0.02),
-                    border: Border.all(color: const Color(0xffE9E9E9), width: w * 0.002),
-                  ),
-                  child: _proofImage == null
-                      ? Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.cloud_upload_outlined, size: w * 0.05, color: Colors.grey.shade600),
-                      SizedBox(height: h * 0.01),
-                      Text(
-                        "اضغط لرفع صورة إثبات ملكية الحساب (إجباري)",
-                        style: TextStyle(
-                          color: Colors.grey.shade600,
-                          fontSize: w * 0.03,
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                    ],
-                  )
-                      : ClipRRect(
-                    borderRadius: BorderRadius.circular(w * 0.02),
-                    child: Image.file(
-                      _proofImage!,
-                      fit: BoxFit.cover,
-                      width: double.infinity,
+              SizedBox(height: screenHeight * 0.04),
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: screenWidth * 0.1),
+                child: ElevatedButton(
+                  onPressed: _fetchAccountDetails,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xffFF580E),
+                    minimumSize: Size(screenWidth * 0.4, screenHeight * 0.04),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
                     ),
                   ),
-                ),
-              ),
-              SizedBox(height: h * 0.02),
-
-              _isSubmitted
-                  ? Container(
-                width: double.infinity,
-                height: w * 0.12,
-                decoration: BoxDecoration(
-                  color: const Color(0xffFF580E),
-                  borderRadius: BorderRadius.circular(w * 0.02),
-                ),
-                child: Center(
                   child: Text(
-                    s.underReview,
+                    S.current.tryAgain,
                     style: TextStyle(
+                      fontSize: screenWidth * 0.035,
                       color: Colors.white,
                       fontWeight: FontWeight.bold,
-                      fontSize: w * 0.035,
                     ),
                   ),
                 ),
-              )
-                  : Button(
-                text: s.submitForReview,
-                onPressed: () => _onSubmit(s, w),
               ),
-
-              SizedBox(height: h * 0.02),
-              Text(
-                "ملاحظة: سيتم تفعيل السحب/المدفوعات بعد ربط بوابة الدفع. حاليًا يتم جمع البيانات للمراجعة فقط.",
-                style: TextStyle(
-                  color: Colors.grey.shade700,
-                  fontSize: w * 0.03,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
+              SizedBox(height: screenHeight * 0.02),
             ],
           ),
         ),
@@ -462,96 +633,283 @@ class _BankAccountPageState extends State<BankAccountPage> {
     );
   }
 
-  InputDecoration _inputDecoration({required String hint, required double w}) {
-    return InputDecoration(
-      hintText: hint,
-      hintStyle: TextStyle(
-        fontSize: w * 0.03,
-        color: Colors.grey.shade600,
-        fontWeight: FontWeight.w500,
-      ),
-      border: InputBorder.none,
-      contentPadding: EdgeInsets.symmetric(
-        vertical: w * 0.03,
-        horizontal: w * 0.035,
-      ),
-    );
-  }
-
-  Widget _buildDropdownField({
-    required String title,
-    required Widget child,
-    required double w,
-    required double h,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: TextStyle(
-            color: KprimaryText,
-            fontSize: w * 0.035,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        SizedBox(height: h * 0.01),
-        Container(
-          height: w * 0.12,
-          decoration: BoxDecoration(
-            color: Colors.white, // ✅ خلفية الدروب داون بيضاء
-            borderRadius: BorderRadius.circular(w * 0.02),
-            border: Border.all(color: const Color(0xffE9E9E9), width: w * 0.002),
-          ),
-          alignment: Alignment.center,
-          child: child,
-        ),
-      ],
-    );
-  }
-
-  Widget _buildField({
-    required String title,
-    required String hint,
-    required TextEditingController controller,
-    required double w,
-    required double h,
-    TextInputType keyboardType = TextInputType.text,
-    String? Function(String?)? validator,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: TextStyle(
-            color: KprimaryText,
-            fontSize: w * 0.035,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        SizedBox(height: h * 0.01),
-        Container(
-          height: w * 0.12,
-          decoration: BoxDecoration(
-            color: const Color(0xffFAFAFA),
-            borderRadius: BorderRadius.circular(w * 0.02),
-            border: Border.all(color: const Color(0xffE9E9E9), width: w * 0.002),
-          ),
-          child: TextFormField(
-            controller: controller,
-            keyboardType: keyboardType,
-            obscureText: false,
-            style: TextStyle(
-              fontSize: w * 0.035,
-              color: KprimaryText,
-              fontWeight: FontWeight.bold,
+  // ================= BUILD SHIMMER LOADING =================
+  Widget _buildShimmerLoading(double screenWidth) {
+    return Padding(
+      padding: EdgeInsets.only(top: screenWidth * 0.1),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Shimmer.fromColors(
+            baseColor: Colors.grey[300]!,
+            highlightColor: Colors.grey[100]!,
+            child: Container(
+              width: screenWidth * 0.5,
+              height: screenWidth * 0.06,
+              decoration: BoxDecoration(
+                color: Colors.grey[300],
+                borderRadius: BorderRadius.circular(screenWidth * 0.02),
+              ),
             ),
-            decoration: _inputDecoration(hint: hint, w: w),
-            validator: validator,
           ),
+          SizedBox(height: screenWidth * 0.06),
+          Shimmer.fromColors(
+            baseColor: Colors.grey[300]!,
+            highlightColor: Colors.grey[100]!,
+            child: Container(
+              width: double.infinity,
+              height: screenWidth * 0.15,
+              decoration: BoxDecoration(
+                color: Colors.grey[300],
+                borderRadius: BorderRadius.circular(screenWidth * 0.02),
+              ),
+            ),
+          ),
+          SizedBox(height: screenWidth * 0.06),
+          Shimmer.fromColors(
+            baseColor: Colors.grey[300]!,
+            highlightColor: Colors.grey[100]!,
+            child: Container(
+              width: double.infinity,
+              height: screenWidth * 0.12,
+              decoration: BoxDecoration(
+                color: Colors.grey[300],
+                borderRadius: BorderRadius.circular(screenWidth * 0.02),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    double screenHeight = MediaQuery.of(context).size.height;
+    double screenWidth = MediaQuery.of(context).size.width;
+
+    if (_hasConnectionError && _isFetching) {
+      return Scaffold(
+        backgroundColor: SecoundColor,
+        appBar: CustomAppBar(title: S.current.bankAccount),
+        body: _buildErrorState(context),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: SecoundColor,
+      appBar: CustomAppBar(title: S.current.bankAccount),
+      body: Padding(
+        padding: EdgeInsets.all(screenWidth * 0.04),
+        child: _isFetching
+            ? _buildShimmerLoading(screenWidth)
+            : Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            /// عنوان الصفحة
+            Text(
+              S.current.accountNumber,
+              style: TextStyle(
+                color: KprimaryText,
+                fontSize: screenWidth * 0.04,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+
+            SizedBox(height: screenHeight * 0.02),
+
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  decoration: BoxDecoration(
+                    color: const Color(0xffFAFAFA),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: _errorMessage != null ? const Color(0xffDD0C0C) : const Color(0xffE9E9E9),
+                      width: 1.5,
+                    ),
+                  ),
+                  child: TextField(
+                    textDirection: TextDirection.ltr,
+
+                    controller: _accountNumberController,
+                    focusNode: _focusNode,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(14),
+                    ],
+                    maxLength: 19, // 14 digits + 4 spaces
+                    textAlign: TextAlign.left,
+                    enabled: _isEditing,
+                    style: TextStyle(
+                      fontSize: screenWidth * 0.04,
+                      color: KprimaryText,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 1.5,
+                    ),
+                    decoration: InputDecoration(
+                      counterText: '',
+                      hintText: '1234 5678 9012 34',
+                      hintStyle: TextStyle(
+                        fontSize: screenWidth * 0.035,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.grey.shade600,
+                      ),
+                      border: InputBorder.none,
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: screenWidth * 0.04,
+                        vertical: screenWidth * 0.035,
+                      ),
+                    ),
+                  ),
+                ),
+
+                if (_errorMessage != null && !_isLoading && !_isFetching)
+                  Padding(
+                    padding: EdgeInsets.only(
+                      top: screenHeight * 0.01,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.error_outline,
+                          color: const Color(0xffDD0C0C),
+                          size: screenWidth * 0.04,
+                        ),
+                        SizedBox(width: screenWidth * 0.02),
+                        Expanded(
+                          child: Text(
+                            _errorMessage!,
+                            style: TextStyle(
+                              color: const Color(0xffDD0C0C),
+                              fontSize: screenWidth * 0.03,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+
+            SizedBox(height: screenHeight * 0.02),
+            if (_isLoading)
+              Center(
+                child: CircularProgressIndicator(
+                  color: KprimaryColor,
+                  strokeWidth: 3,
+                ),
+              )
+            else if (_isSaved && !_isEditing)
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: screenHeight * 0.05,
+                      child: ElevatedButton(
+                        onPressed: _startEdit,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: KprimaryColor,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        child: Text(
+                          S.current.edit,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: screenWidth * 0.035,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            else if (_isEditing && _isSaved)
+                Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: screenHeight * 0.05,
+                        child: ElevatedButton(
+                          onPressed: _updateAccountNumber,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: KprimaryColor,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                          child: Text(
+                            S.current.save,
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: screenWidth * 0.035,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: screenWidth * 0.02),
+                    Expanded(
+                      child: SizedBox(
+                        height: screenHeight * 0.05,
+                        child: ElevatedButton(
+                          onPressed: _cancelEdit,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: SecoundColor,
+                            side: const BorderSide(color: Color(0xffE72929)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                          child: Text(
+                            S.current.cancel,
+                            style: TextStyle(
+                              color: const Color(0xffE72929),
+                              fontSize: screenWidth * 0.035,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+              else if (!_isSaved)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SizedBox(
+                          height: screenHeight * 0.05,
+                          child: ElevatedButton(
+                            onPressed: _saveAccountNumber,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: KprimaryColor,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                            ),
+                            child: Text(
+                              S.current.save,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: screenWidth * 0.035,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }

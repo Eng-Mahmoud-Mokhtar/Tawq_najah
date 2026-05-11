@@ -67,11 +67,33 @@ class _BuyOrderState extends State<BuyOrder> {
   int? _currentCartId;
   InAppWebViewController? _webViewController;
   bool _isPaymentCompleted = false;
+  bool _showVisaOption = true;
+
+  void _checkVisaVisibility() {
+    final items = widget.productData['items'] ?? [];
+
+    for (var item in items) {
+      final ownerType = item['owner_type'] ?? '';
+      if (ownerType == 'customer') {
+        setState(() {
+          _showVisaOption = false;
+          isCashSelected = true;
+          isVisaSelected = false;
+        });
+        return;
+      }
+    }
+
+    setState(() {
+      _showVisaOption = true;
+    });
+  }
 
   @override
   void initState() {
     super.initState();
     _initializePaymentData();
+    _checkVisaVisibility();
   }
 
   @override
@@ -96,8 +118,10 @@ class _BuyOrderState extends State<BuyOrder> {
         isCashSelected = true;
         isVisaSelected = false;
       } else {
-        isCashSelected = false;
-        isVisaSelected = true;
+        if (_showVisaOption) {
+          isCashSelected = false;
+          isVisaSelected = true;
+        }
       }
     });
   }
@@ -138,7 +162,6 @@ class _BuyOrderState extends State<BuyOrder> {
       }
       return null;
     } catch (e) {
-      print("Error in sendOrderToBackend: $e");
       return null;
     }
   }
@@ -161,7 +184,6 @@ class _BuyOrderState extends State<BuyOrder> {
         }
       }
     } catch (e) {
-      print("Error parsing URL: $e");
       if (mounted) {
         await _closeWebViewAndShowResult(false, S.of(context).errorOccurred);
       }
@@ -378,7 +400,6 @@ class _BuyOrderState extends State<BuyOrder> {
           }
         }
       } catch (e) {
-        print("Error in _placeOrder (cash): $e");
         if (mounted) {
           setState(() {
             _isLoading = false;
@@ -418,7 +439,7 @@ class _BuyOrderState extends State<BuyOrder> {
                 _isProcessingPayment = false;
               });
               await _showCustomDialog(
-                message: 'Checkout URL not received from server',
+                message: S.of(context).paymentFailed,
                 isSuccess: false,
               );
               if (mounted) {
@@ -439,7 +460,6 @@ class _BuyOrderState extends State<BuyOrder> {
           }
         }
       } catch (e) {
-        print("Error in _placeOrder (visa): $e");
         if (mounted) {
           setState(() {
             _isProcessingPayment = false;
@@ -683,12 +703,13 @@ class _BuyOrderState extends State<BuyOrder> {
             title: S.of(context).cash,
             onTap: () => _togglePaymentMethod(true),
           ),
-          _buildPaymentOption(
-            screenWidth,
-            isSelected: isVisaSelected,
-            title: S.of(context).visa,
-            onTap: () => _togglePaymentMethod(false),
-          ),
+          if (_showVisaOption)
+            _buildPaymentOption(
+              screenWidth,
+              isSelected: isVisaSelected,
+              title: S.of(context).visa,
+              onTap: () => _togglePaymentMethod(false),
+            ),
         ],
       ),
     );

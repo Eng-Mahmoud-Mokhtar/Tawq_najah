@@ -9,11 +9,11 @@ import 'package:tawqalnajah/generated/l10n.dart';
 import 'package:tawqalnajah/Feature/Buyer/Home/presentation/view_model/views/widgets/HomeHeader.dart';
 import 'package:tawqalnajah/Feature/Buyer/Home/presentation/view_model/home_cubit.dart';
 import 'package:tawqalnajah/Feature/Buyer/Home/presentation/view_model/home_state.dart';
-import 'package:tawqalnajah/Feature/Seller/Notification/presentation/view_model/views/Notification.dart';
 import '../../../../../Auth/presentation/login.dart';
 import '../../../../../Buyer/Home/Data/repo/BannerRepository.dart';
 import '../../../../../Buyer/Home/presentation/view_model/bannar_cubit.dart';
 import '../../../../../Buyer/Home/presentation/view_model/views/widgets/BannerSection.dart';
+import '../../../../../Buyer/Notification/presentation/view_model/views/Notification.dart';
 import '../../../../../Buyer/Product/Data/Models/ProductModel.dart';
 import '../../../../Orders/presentation/view_model/views/SellerNewOrdersPage.dart';
 import '../../../../Orders/presentation/view_model/views/FinancialAccountsPage.dart';
@@ -36,20 +36,84 @@ class SallerHomePage extends StatefulWidget {
   State<SallerHomePage> createState() => _SallerHomePageState();
 }
 
-class _SallerHomePageState extends State<SallerHomePage> {
+class _SallerHomePageState extends State<SallerHomePage> with WidgetsBindingObserver {
   late final BannerCubit _bannerCubit;
   late final HomeCubit _homeCubit;
 
   bool _authExpired = false;
   bool _networkHasError = false;
 
+  // ✅ متغير لتتبع الـ NotificationCubit
+  NotificationCubit? _notificationCubit;
+
+  // ✅ StreamSubscription لتحديث الصفحة
+  StreamSubscription? _notificationSubscription;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _bannerCubit = BannerCubit(repo: BannerRepository());
     _homeCubit = HomeCubit();
     _loadTokenAndBanners();
     _homeCubit.loadProfile();
+
+    // ✅ الاستماع لتغييرات الـ NotificationCubit لتحديث الصفحة
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _setupNotificationListener();
+    });
+  }
+
+  // ✅ إعداد مستمع للإشعارات لتحديث الـ UI
+  void _setupNotificationListener() {
+    try {
+      _notificationCubit = context.read<NotificationCubit>();
+      if (_notificationCubit != null) {
+        _notificationSubscription = _notificationCubit!.stream.listen((state) {
+          if (mounted) {
+            print('🔔 Notification state changed, rebuilding UI...');
+            // ✅ إعادة بناء الصفحة عند تغيير حالة الإشعارات
+            setState(() {});
+          }
+        });
+      }
+    } catch (e) {
+      print('❌ Error setting up notification listener: $e');
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // ✅ لما التطبيق يرجع من الخلفية
+    if (state == AppLifecycleState.resumed) {
+      _refreshNotifications();
+    }
+  }
+
+  void _refreshNotifications() {
+    Future.delayed(Duration.zero, () {
+      if (mounted) {
+        try {
+          // ✅ تحديث الإشعارات من الـ API
+          final cubit = context.read<NotificationCubit>();
+          cubit.refreshNotifications();
+          // ✅ إعادة بناء الصفحة بعد التحديث
+          setState(() {});
+          print('🔄 Notifications refreshed from API');
+        } catch (e) {
+          print('❌ Error refreshing notifications: $e');
+        }
+      }
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // ✅ تحديث الإشعارات كل مرة تظهر فيها الصفحة
+    _refreshNotifications();
+    // ✅ إعادة إعداد المستمع إذا لزم الأمر
+    _setupNotificationListener();
   }
 
   Future<void> _loadTokenAndBanners() async {
@@ -67,6 +131,9 @@ class _SallerHomePageState extends State<SallerHomePage> {
 
   @override
   void dispose() {
+    // ✅ إلغاء الاشتراك لتجنب تسريب الذاكرة
+    _notificationSubscription?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _bannerCubit.close();
     _homeCubit.close();
     super.dispose();
@@ -78,6 +145,13 @@ class _SallerHomePageState extends State<SallerHomePage> {
 
     _bannerCubit.loadBanners();
     await _homeCubit.loadProfile();
+
+    if (mounted) {
+      await context.read<NotificationCubit>().loadNotifications();
+      // ✅ إعادة بناء الصفحة بعد التحديث
+      setState(() {});
+    }
+
     await Future.delayed(const Duration(seconds: 1));
   }
 
@@ -338,13 +412,15 @@ class _SallerHomePageState extends State<SallerHomePage> {
                               userName: data.name,
                               userImage: data.image,
                               screenWidth: screenWidth,
-                              onNotificationPressed: () {
-                                Navigator.push(
+                              onNotificationPressed: () async {
+                                await Navigator.push(
                                   context,
                                   MaterialPageRoute(
                                     builder: (_) => const NotificationsPage(),
                                   ),
                                 );
+                                // ✅ بعد العودة من صفحة الإشعارات، تحديث الـ Badge
+                                _refreshNotifications();
                               },
                               onProfileTap: null,
                             );

@@ -583,5 +583,11 @@
   "paymentTimeout": "انتهى وقت الدفع. يرجى المحاولة مرة أخرى.",
   "descriptionRequired": "الوصف مطلوب",
   "checkingPaymentStatus": "جاري التحقق من حالة الدفع...",
-  "pleaseWait": "يرجى الانتظار"
+  "pleaseWait": "يرجى الانتظار",
+  "mustBe14Digits": "يجب أن يكون 14 ",
+  "mustContainNumbersOnly": "يجب أن يتكون من أرقام فقط",
+  "noChangesDetected": "لم يتم اكتشاف أي تغييرات لحفظها",
+  "accountAlreadyExists": "رقم الحساب موجود بالفعل",
+  "visaUpdated": "تم تحديث الحساب البنكي بنجاح!",
+  "unpaid": "غير مدفوع"
 }

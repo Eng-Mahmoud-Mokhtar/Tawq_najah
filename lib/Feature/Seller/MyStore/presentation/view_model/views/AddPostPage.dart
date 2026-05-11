@@ -74,6 +74,8 @@ class _AddPostPageState extends State<AddPostPage> {
   // Social link fields
   String? _linkInsta;
   String? _linkWhatsapp;
+  String? _linkSnab;
+  String? _linkFacebook;
 
   // Currency type
   final String currencyType = 'ريال';
@@ -142,65 +144,64 @@ class _AddPostPageState extends State<AddPostPage> {
     final screenHeight = MediaQuery.of(context).size.height;
 
     return SingleChildScrollView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      child: SizedBox(
-        height: screenHeight * 0.8,
-        child: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              SizedBox(height: screenHeight * 0.04),
-                    Icon(
-                      Icons.network_check,
-                      color: Colors.grey,
-                      size: screenWidth * 0.15,
-                    ),
-                    SizedBox(height: screenHeight * 0.02),
-                    Text(
-                      S.of(context).connectionTimeout,
-                      style: TextStyle(
-                        fontSize: screenWidth * 0.04,
-                        color: Colors.grey,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-            SizedBox(height: screenHeight * 0.04),
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: screenWidth * 0.1),
-              child: ElevatedButton(
-                onPressed: () {
-                  setState(() {
-                    _hasConnectionError = false;
-                    _globalErrorMessage = null;
-                  });
-                  if (widget.isEditing && widget.adToEdit != null) {
-                    _loadAdForEdit();
-                  }
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xffFF580E),
-                  minimumSize: Size(screenWidth * 0.6, screenHeight * 0.06),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
+        physics: const AlwaysScrollableScrollPhysics(),
+        child: SizedBox(
+          height: screenHeight * 0.8,
+          child: Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                SizedBox(height: screenHeight * 0.04),
+                Icon(
+                  Icons.network_check,
+                  color: Colors.grey,
+                  size: screenWidth * 0.15,
                 ),
-                child: Text(
-                  S.of(context).tryAgain,
+                SizedBox(height: screenHeight * 0.02),
+                Text(
+                  S.of(context).connectionTimeout,
                   style: TextStyle(
-                    fontSize: screenWidth * 0.035,
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
+                    fontSize: screenWidth * 0.04,
+                    color: Colors.grey,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                SizedBox(height: screenHeight * 0.04),
+                Padding(
+                  padding: EdgeInsets.symmetric(horizontal: screenWidth * 0.1),
+                  child: ElevatedButton(
+                    onPressed: () {
+                      setState(() {
+                        _hasConnectionError = false;
+                        _globalErrorMessage = null;
+                      });
+                      if (widget.isEditing && widget.adToEdit != null) {
+                        _loadAdForEdit();
+                      }
+                    },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xffFF580E),
+                      minimumSize: Size(screenWidth * 0.6, screenHeight * 0.06),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    child: Text(
+                      S.of(context).tryAgain,
+                      style: TextStyle(
+                        fontSize: screenWidth * 0.035,
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                   ),
                 ),
-              ),
+                SizedBox(height: screenHeight * 0.02),
+              ],
             ),
-            SizedBox(height: screenHeight * 0.02),
-          ],
-        ),
-      ),
-    )
-    );
+          ),
+        ));
   }
 
   String _getUserFriendlyErrorMessage(String technicalMessage) {
@@ -290,6 +291,8 @@ class _AddPostPageState extends State<AddPostPage> {
       socialLinks.clear();
       _linkInsta = null;
       _linkWhatsapp = null;
+      _linkSnab = null;
+      _linkFacebook = null;
 
       void addLinkIfValid(String? raw) {
         if (raw == null || raw.trim().isEmpty) return;
@@ -314,6 +317,8 @@ class _AddPostPageState extends State<AddPostPage> {
 
       addLinkIfValid(ad['linkInsta']?.toString());
       addLinkIfValid(ad['linkWhatsapp']?.toString());
+      addLinkIfValid(ad['linkSnab']?.toString());
+      addLinkIfValid(ad['linkFacebook']?.toString());
 
       if (ad['social_links'] is List) {
         for (var link in (ad['social_links'] as List)) {
@@ -349,6 +354,10 @@ class _AddPostPageState extends State<AddPostPage> {
         _linkInsta = url;
       } else if (platformName.contains('whatsapp')) {
         _linkWhatsapp = url;
+      } else if (platformName.contains('snapchat')) {
+        _linkSnab = url;
+      } else if (platformName.contains('facebook')) {
+        _linkFacebook = url;
       }
     }
   }
@@ -386,6 +395,10 @@ class _AddPostPageState extends State<AddPostPage> {
         _linkInsta = null;
       } else if (platformName.contains('whatsapp')) {
         _linkWhatsapp = null;
+      } else if (platformName.contains('snapchat')) {
+        _linkSnab = null;
+      } else if (platformName.contains('facebook')) {
+        _linkFacebook = null;
       }
     }
     socialLinks.removeAt(index);
@@ -411,10 +424,15 @@ class _AddPostPageState extends State<AddPostPage> {
         filename: 'image_${DateTime.now().millisecondsSinceEpoch}.jpg',
       );
     } else if (image is File) {
-      return await MultipartFile.fromFile(
-        image.path,
-        filename: image.path.split('/').last,
-      );
+      // Check if file exists before trying to read it
+      if (await image.exists()) {
+        return await MultipartFile.fromFile(
+          image.path,
+          filename: image.path.split('/').last,
+        );
+      } else {
+        throw Exception('File does not exist: ${image.path}');
+      }
     } else if (image is String) {
       throw Exception('Network image URLs are handled as existing_images, not MultipartFile.');
     } else {
@@ -425,6 +443,8 @@ class _AddPostPageState extends State<AddPostPage> {
   void _updateLinkFieldsFromSocialLinks() {
     _linkInsta = null;
     _linkWhatsapp = null;
+    _linkSnab = null;
+    _linkFacebook = null;
     for (var link in socialLinks) {
       final url = link['url']?.toString() ?? '';
       if (url.isNotEmpty) _setLinkFieldByUrl(url);
@@ -490,8 +510,7 @@ class _AddPostPageState extends State<AddPostPage> {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: isNetworkError ? const Color(0xffFF580E) : KprimaryColor,
                     minimumSize: Size(0, w * 0.1),
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
                   onPressed: () {
                     Navigator.pop(ctx);
@@ -514,8 +533,7 @@ class _AddPostPageState extends State<AddPostPage> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.grey.shade300,
                       minimumSize: Size(0, w * 0.1),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8)),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                     ),
                     onPressed: () => Navigator.pop(ctx),
                     child: Text(
@@ -706,10 +724,12 @@ class _AddPostPageState extends State<AddPostPage> {
     try {
       final formData = FormData();
 
+      // Changed from 'product_name' to 'name' as required by the server
       formData.fields.add(MapEntry('name', nameController.text.trim()));
       formData.fields.add(MapEntry('stock', stockController.text.trim()));
       formData.fields.add(MapEntry('price', priceController.text.trim()));
-      formData.fields.add(MapEntry('discount', discountController.text.trim().isNotEmpty ? discountController.text.trim() : '0'));
+      formData.fields.add(MapEntry('discount',
+          discountController.text.trim().isNotEmpty ? discountController.text.trim() : '0'));
       formData.fields.add(MapEntry('currency_type', currencyType));
       formData.fields.add(MapEntry('description', descriptionController.text.trim()));
 
@@ -730,18 +750,40 @@ class _AddPostPageState extends State<AddPostPage> {
       formData.fields.add(MapEntry('is_installment', installment ? '1' : '0'));
 
       _updateLinkFieldsFromSocialLinks();
+
+      // Add all social links exactly as requested
       if ((_linkInsta ?? '').isNotEmpty) formData.fields.add(MapEntry('linkInsta', _linkInsta!));
       if ((_linkWhatsapp ?? '').isNotEmpty) formData.fields.add(MapEntry('linkWhatsapp', _linkWhatsapp!));
+      if ((_linkSnab ?? '').isNotEmpty) formData.fields.add(MapEntry('linkSnab', _linkSnab!));
+      if ((_linkFacebook ?? '').isNotEmpty) formData.fields.add(MapEntry('linkFacebook', _linkFacebook!));
 
+      // Improved image handling - check if files exist before adding
+      int validImageCount = 0;
       for (int i = 0; i < selectedImages.length; i++) {
         final image = selectedImages[i];
         if (image is String) continue;
         try {
-          final multipartFile = await _createMultipartFile(image, 'images[$i]');
-          formData.files.add(MapEntry('images[$i]', multipartFile));
+          if (image is File && !await image.exists()) {
+            debugPrint('Skip image[$i] - file does not exist: ${image.path}');
+            continue;
+          }
+          final multipartFile = await _createMultipartFile(image, 'images[$validImageCount]');
+          formData.files.add(MapEntry('images[$validImageCount]', multipartFile));
+          validImageCount++;
         } catch (e) {
           debugPrint('Skip image[$i] due to error: $e');
         }
+      }
+
+      if (validImageCount == 0 && selectedImages.isNotEmpty) {
+        _showResultDialog(
+          title: s.error,
+          content: s.imageRequired,
+          icon: Icons.error_outline,
+          iconColor: const Color(0xffDD0C0C),
+          confirmText: s.ok,
+        );
+        return;
       }
 
       _debugPrintFormData(formData, '/saller/products/create-product-ad');
@@ -778,7 +820,8 @@ class _AddPostPageState extends State<AddPostPage> {
             'stock': int.tryParse(stockController.text.trim()) ?? 0,
             'price': double.tryParse(priceController.text) ?? 0.0,
             'discount': discountController.text.trim().isNotEmpty
-                ? double.tryParse(discountController.text) ?? 0.0 : 0.0,
+                ? double.tryParse(discountController.text) ?? 0.0
+                : 0.0,
             'currency_type': currencyType,
             'description': descriptionController.text.trim(),
             'is_deliverd': isDelivered == '1' ? 1 : 0,
@@ -786,6 +829,8 @@ class _AddPostPageState extends State<AddPostPage> {
             'is_installment': installment ? 1 : 0,
             'linkInsta': _linkInsta,
             'linkWhatsapp': _linkWhatsapp,
+            'linkSnab': _linkSnab,
+            'linkFacebook': _linkFacebook,
             'fees_internal': double.tryParse(feesInternal),
             'fees_external': double.tryParse(feesExternal),
             'images': selectedImages.map((imgItem) {
@@ -904,11 +949,13 @@ class _AddPostPageState extends State<AddPostPage> {
       _updateLinkFieldsFromSocialLinks();
       final formData = FormData();
 
+      // Changed from 'product_name' to 'name' as required by the server
       formData.fields.addAll([
         MapEntry('name', nameController.text.trim()),
         MapEntry('stock', stockController.text.trim()),
         MapEntry('price', priceController.text.trim()),
-        MapEntry('discount', discountController.text.trim().isNotEmpty ? discountController.text.trim() : '0'),
+        MapEntry('discount',
+            discountController.text.trim().isNotEmpty ? discountController.text.trim() : '0'),
         MapEntry('currency_type', currencyType),
         MapEntry('description', descriptionController.text.trim()),
       ]);
@@ -929,18 +976,29 @@ class _AddPostPageState extends State<AddPostPage> {
 
       formData.fields.add(MapEntry('is_installment', installment ? '1' : '0'));
 
+      // Add all social links exactly as requested
       formData.fields.add(MapEntry('linkInsta', _apiNullableLink(_linkInsta).toString()));
       formData.fields.add(MapEntry('linkWhatsapp', _apiNullableLink(_linkWhatsapp).toString()));
+      formData.fields.add(MapEntry('linkSnab', _apiNullableLink(_linkSnab).toString()));
+      formData.fields.add(MapEntry('linkFacebook', _apiNullableLink(_linkFacebook).toString()));
 
+      // Improved image handling - check if files exist before adding
+      int validImageCount = 0;
       for (int i = 0; i < selectedImages.length; i++) {
         final image = selectedImages[i];
         if (image is String) {
-          formData.fields.add(MapEntry('existing_images[$i]', image));
+          formData.fields.add(MapEntry('existing_images[$validImageCount]', image));
+          validImageCount++;
           continue;
         }
         try {
-          final multipartFile = await _createMultipartFile(image, 'images[$i]');
-          formData.files.add(MapEntry('images[$i]', multipartFile));
+          if (image is File && !await image.exists()) {
+            debugPrint('Skip image[$i] - file does not exist: ${image.path}');
+            continue;
+          }
+          final multipartFile = await _createMultipartFile(image, 'images[$validImageCount]');
+          formData.files.add(MapEntry('images[$validImageCount]', multipartFile));
+          validImageCount++;
         } catch (e) {
           debugPrint('Skip image[$i] due to error: $e');
         }
@@ -990,6 +1048,8 @@ class _AddPostPageState extends State<AddPostPage> {
             'is_installment': installment ? 1 : 0,
             'linkInsta': (_linkInsta == null || _linkInsta!.isEmpty) ? null : _linkInsta,
             'linkWhatsapp': (_linkWhatsapp == null || _linkWhatsapp!.isEmpty) ? null : _linkWhatsapp,
+            'linkSnab': (_linkSnab == null || _linkSnab!.isEmpty) ? null : _linkSnab,
+            'linkFacebook': (_linkFacebook == null || _linkFacebook!.isEmpty) ? null : _linkFacebook,
             'fees_internal': double.tryParse(feesInternal),
             'fees_external': double.tryParse(feesExternal),
             'images': selectedImages.map((imgItem) {
@@ -1130,12 +1190,9 @@ class _AddPostPageState extends State<AddPostPage> {
       hintText: hint,
       suffix: suffix,
       hintStyle: TextStyle(
-          color: Colors.grey.shade600,
-          fontSize: w * 0.03,
-          fontWeight: FontWeight.bold),
+          color: Colors.grey.shade600, fontSize: w * 0.03, fontWeight: FontWeight.bold),
       border: InputBorder.none,
-      contentPadding:
-      EdgeInsets.symmetric(vertical: w * 0.035, horizontal: w * 0.035),
+      contentPadding: EdgeInsets.symmetric(vertical: w * 0.035, horizontal: w * 0.035),
     );
   }
 
@@ -1180,11 +1237,11 @@ class _AddPostPageState extends State<AddPostPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label,
-            style: TextStyle(
-                color: KprimaryText,
-                fontSize: w * 0.035,
-                fontWeight: FontWeight.bold)),
+        Text(
+          label,
+          style: TextStyle(
+              color: KprimaryText, fontSize: w * 0.035, fontWeight: FontWeight.bold),
+        ),
         SizedBox(height: h * 0.01),
         SizedBox(
           height: w * 0.12,
@@ -1203,12 +1260,14 @@ class _AddPostPageState extends State<AddPostPage> {
               inputFormatters: formatters,
               maxLength: label == s.productName ? 30 : null,
               buildCounter: label == s.productName
-                  ? (context, {required int currentLength, required bool isFocused, required int? maxLength}) => const SizedBox.shrink()
+                  ? (context,
+                  {required int currentLength,
+                    required bool isFocused,
+                    required int? maxLength}) =>
+              const SizedBox.shrink()
                   : null,
               style: TextStyle(
-                  fontSize: w * 0.03,
-                  color: KprimaryText,
-                  fontWeight: FontWeight.bold),
+                  fontSize: w * 0.03, color: KprimaryText, fontWeight: FontWeight.bold),
               decoration: fieldDecoration(hint ?? label, suffix: suffix),
               onChanged: (value) {
                 if (isDiscount) {
@@ -1277,11 +1336,11 @@ class _AddPostPageState extends State<AddPostPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label,
-            style: TextStyle(
-                color: KprimaryText,
-                fontSize: w * 0.035,
-                fontWeight: FontWeight.bold)),
+        Text(
+          label,
+          style: TextStyle(
+              color: KprimaryText, fontSize: w * 0.035, fontWeight: FontWeight.bold),
+        ),
         SizedBox(height: h * 0.01),
         Container(
           height: h * 0.15,
@@ -1294,9 +1353,7 @@ class _AddPostPageState extends State<AddPostPage> {
             maxLines: 5,
             keyboardType: TextInputType.text,
             style: TextStyle(
-                fontSize: w * 0.03,
-                color: KprimaryText,
-                fontWeight: FontWeight.bold),
+                fontSize: w * 0.03, color: KprimaryText, fontWeight: FontWeight.bold),
             decoration: InputDecoration(
               hintText: s.writeDescription,
               hintStyle: TextStyle(
@@ -1304,8 +1361,8 @@ class _AddPostPageState extends State<AddPostPage> {
                   fontSize: w * 0.03,
                   fontWeight: FontWeight.bold),
               border: InputBorder.none,
-              contentPadding: EdgeInsets.symmetric(
-                  vertical: w * 0.035, horizontal: w * 0.035),
+              contentPadding:
+              EdgeInsets.symmetric(vertical: w * 0.035, horizontal: w * 0.035),
             ),
           ),
         ),
@@ -1313,8 +1370,7 @@ class _AddPostPageState extends State<AddPostPage> {
     );
   }
 
-  Widget optionButton(
-      String text, String value, String selectedValue, VoidCallback onTap) {
+  Widget optionButton(String text, String value, String selectedValue, VoidCallback onTap) {
     final w = MediaQuery.of(context).size.width;
     final bool isSelected = selectedValue == value;
     return Expanded(
@@ -1325,16 +1381,17 @@ class _AddPostPageState extends State<AddPostPage> {
           padding: EdgeInsets.symmetric(vertical: w * 0.03),
           decoration: BoxDecoration(
             color: isSelected ? KprimaryColor : const Color(0xffFAFAFA),
-            border: Border.all(
-                color: isSelected ? KprimaryColor : const Color(0xffE9E9E9)),
+            border: Border.all(color: isSelected ? KprimaryColor : const Color(0xffE9E9E9)),
             borderRadius: BorderRadius.circular(8),
           ),
           child: Center(
-            child: Text(text,
-                style: TextStyle(
-                    color: isSelected ? Colors.white : KprimaryText,
-                    fontWeight: FontWeight.bold,
-                    fontSize: w * 0.03)),
+            child: Text(
+              text,
+              style: TextStyle(
+                  color: isSelected ? Colors.white : KprimaryText,
+                  fontWeight: FontWeight.bold,
+                  fontSize: w * 0.03),
+            ),
           ),
         ),
       ),
@@ -1397,27 +1454,36 @@ class _AddPostPageState extends State<AddPostPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                customField(s.productName, nameController, hint: s.productName, errorText: _nameError),
+                customField(s.productName, nameController,
+                    hint: s.productName, errorText: _nameError),
                 Row(
                   children: [
                     Expanded(
-                      child: customField(s.quantity, stockController,
-                          type: TextInputType.number, hint: s.quantity, errorText: _stockError, integerOnly: true),
+                      child: customField(
+                        s.quantity,
+                        stockController,
+                        type: TextInputType.number,
+                        hint: s.quantity,
+                        errorText: _stockError,
+                        integerOnly: true,
+                      ),
                     ),
                   ],
                 ),
                 if (showQuantityWarning)
                   Text(s.afterSellingQuantity,
-                      style:
-                      TextStyle(color: KprimaryColor, fontSize: w * 0.03)),
+                      style: TextStyle(color: KprimaryColor, fontSize: w * 0.03)),
                 SizedBox(height: h * 0.02),
                 Row(
                   children: [
                     Expanded(
-                        child: customField(s.price, priceController,
-                            type: const TextInputType.numberWithOptions(decimal: true),
-                            hint: s.enterPrice,
-                            errorText: _priceError)),
+                        child: customField(
+                          s.price,
+                          priceController,
+                          type: const TextInputType.numberWithOptions(decimal: true),
+                          hint: s.enterPrice,
+                          errorText: _priceError,
+                        )),
                     SizedBox(width: w * 0.04),
                     Expanded(
                       child: customField(
@@ -1534,6 +1600,10 @@ class _AddPostPageState extends State<AddPostPage> {
                                 _linkInsta = trimmedValue;
                               } else if (platformName.contains('whatsapp')) {
                                 _linkWhatsapp = trimmedValue;
+                              } else if (platformName.contains('snapchat')) {
+                                _linkSnab = trimmedValue;
+                              } else if (platformName.contains('facebook')) {
+                                _linkFacebook = trimmedValue;
                               }
 
                               setState(() {
@@ -1613,29 +1683,24 @@ class _AddPostPageState extends State<AddPostPage> {
                   )
                       : GridView.builder(
                     physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate:
-                    SliverGridDelegateWithFixedCrossAxisCount(
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: 5,
                       crossAxisSpacing: w * 0.02,
                       mainAxisSpacing: w * 0.02,
                       childAspectRatio: 1.0,
                     ),
-                    itemCount: selectedImages.length +
-                        (selectedImages.length < 10 ? 1 : 0),
+                    itemCount:
+                    selectedImages.length + (selectedImages.length < 10 ? 1 : 0),
                     itemBuilder: (context, index) {
-                      if (index == selectedImages.length &&
-                          selectedImages.length < 10) {
+                      if (index == selectedImages.length && selectedImages.length < 10) {
                         return GestureDetector(
                           onTap: _pickImages,
                           child: Container(
                             decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                    color: Colors.grey.shade300)),
+                                border: Border.all(color: Colors.grey.shade300)),
                             child: Center(
-                                child: Icon(Icons.add,
-                                    color: Colors.grey,
-                                    size: w * 0.05)),
+                                child: Icon(Icons.add, color: Colors.grey, size: w * 0.05)),
                           ),
                         );
                       }
@@ -1658,10 +1723,8 @@ class _AddPostPageState extends State<AddPostPage> {
                               onTap: () => _removeImage(index),
                               child: Container(
                                 decoration: const BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: Color(0xffDD0C0C)),
-                                child: Icon(Icons.close,
-                                    color: Colors.white, size: w * 0.04),
+                                    shape: BoxShape.circle, color: Color(0xffDD0C0C)),
+                                child: Icon(Icons.close, color: Colors.white, size: w * 0.04),
                               ),
                             ),
                           ),

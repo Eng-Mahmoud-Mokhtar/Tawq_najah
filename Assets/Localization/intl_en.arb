@@ -583,5 +583,11 @@
   "paymentCancelled": "payment Cancelled",
   "descriptionRequired": "description Required",
   "checkingPaymentStatus": "Checking payment status...",
-  "pleaseWait": "Please wait"
+  "pleaseWait": "Please wait",
+  "mustBe14Digits": "Must be exactly 14 digits",
+  "mustContainNumbersOnly": "Must contain numbers only",
+  "noChangesDetected": "No changes detected to save",
+  "accountAlreadyExists": "Account number already exists",
+  "visaUpdated": "Bank account updated successfully!",
+  "unpaid": "Unpaid"
 }

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'dart:io';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -89,6 +90,7 @@ class ProfitDetailsPage extends StatelessWidget {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(screenWidth * 0.02))
                 ),
                 onPressed: () async => await _generatePDF(context, orders),
+                icon: Icon(Icons.picture_as_pdf, color: SecoundColor, size: screenWidth * 0.05),
                 label: Text(S.of(context).profitReport,
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: screenWidth * 0.03, fontWeight: FontWeight.bold, color: SecoundColor)
@@ -110,10 +112,16 @@ class ProfitDetailsPage extends StatelessWidget {
     );
   }
 
-  Future<void> _generatePDF(BuildContext flutterContext, List<OrderReport> orders) async {
+  Future<void> _generatePDF(
+      BuildContext flutterContext,
+      List<OrderReport> orders,
+      ) async {
     final pdf = pw.Document();
-
-    // احفظ النصوص في متغيرات
+    final fontData =
+    await rootBundle.load("Assets/Fonts/Tajawal-Regular.ttf");
+    final ttf = pw.Font.ttf(fontData);
+    final totalProfit =
+    orders.fold(0.0, (sum, order) => sum + order.amount);
     final profitReportText = S.of(flutterContext).profitReport;
     final orderIdText = S.of(flutterContext).orderId;
     final amountText = S.of(flutterContext).amount;
@@ -121,41 +129,106 @@ class ProfitDetailsPage extends StatelessWidget {
     final quantityText = S.of(flutterContext).quantity;
     final statusText = S.of(flutterContext).status;
     final dateText = S.of(flutterContext).date;
+    final totalText = S.of(flutterContext).total;
+    final sypText = S.of(flutterContext).SYP;
 
-    pdf.addPage(pw.MultiPage(
-      pageFormat: PdfPageFormat.a4,
-      build: (context) => [ // هنا context هو pdf.Context
-        pw.Center(
-          child: pw.Text(
-            profitReportText,
-            style: pw.TextStyle(
-              fontSize: 24,
-              fontWeight: pw.FontWeight.bold,
-              color: PdfColors.black,
+    pdf.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        theme: pw.ThemeData.withFont(
+          base: ttf,
+          bold: ttf,
+        ),
+        textDirection: pw.TextDirection.rtl,
+        build: (context) => [
+          pw.Center(
+            child: pw.Text(
+              profitReportText,
+              style: pw.TextStyle(
+                font: ttf,
+                fontSize: 24,
+                fontWeight: pw.FontWeight.bold,
+              ),
+              textDirection: pw.TextDirection.rtl,
             ),
           ),
-        ),
-        pw.SizedBox(height: 20),
-        pw.Table.fromTextArray(
-          headers: [orderIdText, amountText, codeText, quantityText, statusText, dateText],
-          data: orders.map((e) => [
-            e.orderId,
-            e.amount.toStringAsFixed(2),
-            e.code,
-            e.quantity.toString(),
-            e.status,
-            e.date
-          ]).toList(),
-          headerDecoration: pw.BoxDecoration(color: PdfColors.grey300),
-          headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
-          border: pw.TableBorder.all(color: PdfColors.grey600),
-          cellAlignment: pw.Alignment.center,
-        ),
-      ],
-    ));
+          pw.SizedBox(height: 20),
+          pw.Table.fromTextArray(
+            headers: [
+              orderIdText,
+              amountText,
+              codeText,
+              quantityText,
+              statusText,
+              dateText
+            ],
 
+            data: orders.map((e) => [
+              e.orderId,
+              '${e.amount.toStringAsFixed(2)} $sypText',
+              e.code,
+              e.quantity.toString(),
+              e.status,
+              e.date
+            ]).toList(),
+
+            headerDecoration:
+            pw.BoxDecoration(color: PdfColors.grey300),
+
+            headerStyle: pw.TextStyle(
+              font: ttf,
+              fontWeight: pw.FontWeight.bold,
+            ),
+
+            cellStyle: pw.TextStyle(font: ttf),
+
+            border:
+            pw.TableBorder.all(color: PdfColors.grey600),
+
+            cellAlignment: pw.Alignment.center,
+
+            cellAlignments: {
+              0: pw.Alignment.centerRight,
+              1: pw.Alignment.centerRight,
+              2: pw.Alignment.centerRight,
+              3: pw.Alignment.centerRight,
+              4: pw.Alignment.centerRight,
+              5: pw.Alignment.centerRight,
+            },
+          ),
+
+          pw.SizedBox(height: 20),
+
+          pw.Row(
+            mainAxisAlignment:
+            pw.MainAxisAlignment.spaceBetween,
+            children: [
+              pw.Text(
+                '$totalText:',
+                style: pw.TextStyle(
+                  font: ttf,
+                  fontSize: 16,
+                  fontWeight: pw.FontWeight.bold,
+                ),
+                textDirection: pw.TextDirection.rtl,
+              ),
+
+              pw.Text(
+                '$totalProfit $sypText',
+                style: pw.TextStyle(
+                  font: ttf,
+                  fontSize: 15,
+                  fontWeight: pw.FontWeight.bold,
+                  color: PdfColor.fromHex('#1D3A77'),                ),
+                textDirection: pw.TextDirection.rtl,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
     final output = await getTemporaryDirectory();
-    final file = File("${output.path}/profit_report.pdf");
+    final file = File("${output.path}/tawq_al_najah.pdf");
     await file.writeAsBytes(await pdf.save());
     await OpenFile.open(file.path);
   }

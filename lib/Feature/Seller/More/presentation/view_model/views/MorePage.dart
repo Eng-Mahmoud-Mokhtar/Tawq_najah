@@ -325,6 +325,7 @@ class _MorePageState extends State<MorePage> {
         screenHeight: screenHeight,
         page: const BankAccountPage(),
       ),
+
       buildLanguageSwapOption(
         context,
         locale: locale,

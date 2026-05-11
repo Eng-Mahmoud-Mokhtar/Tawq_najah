@@ -175,6 +175,7 @@ class __CartPageContentState extends State<_CartPageContent> {
 
           blocItems.add({
             'api_data': item,
+            'owner_type': item['owner_type'],
             'ad': {
               'id': item['product_id']?.toString() ?? '',
               'item_id': item['id_item']?.toString() ?? '',
@@ -850,6 +851,8 @@ class _CartItemCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ad = cartItem['ad'] as Map<String, dynamic>;
+    final ownerType = cartItem['owner_type'] ?? 'unknown';
+
     final currentPrice = double.tryParse(
       (ad['price_after_discount'] ?? ad['price']).toString(),
     ) ??
@@ -867,14 +870,6 @@ class _CartItemCard extends StatelessWidget {
         ad['images'][0].toString().isNotEmpty;
 
     final double totalItemPrice = currentPrice * currentQuantity;
-    final double? totalOriginalPrice =
-    originalPrice != null ? originalPrice * currentQuantity : null;
-
-    // حساب نسبة الخصم
-    final bool hasDiscount = originalPrice != null && originalPrice > currentPrice;
-    final double discountPercentage = hasDiscount
-        ? ((originalPrice - currentPrice) / originalPrice * 100)
-        : 0.0;
 
     return Container(
       margin: EdgeInsets.symmetric(vertical: screenHeight * 0.01),
@@ -897,7 +892,6 @@ class _CartItemCard extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Image
                 Container(
                   width: screenWidth * 0.25,
                   height: screenWidth * 0.25,
@@ -934,7 +928,6 @@ class _CartItemCard extends StatelessWidget {
 
                 SizedBox(width: screenWidth * 0.04),
 
-                // Details
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -968,14 +961,12 @@ class _CartItemCard extends StatelessWidget {
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // ================= PRICE SECTION =================
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                // السعر الحالي (بعد الخصم)
                                 Text(
-                                  "${totalItemPrice.toStringAsFixed(2)} $currency",
+                                  "${totalItemPrice.toStringAsFixed(0)} $currency",
                                   style: TextStyle(
                                     fontSize: screenWidth * 0.04,
                                     fontWeight: FontWeight.bold,
@@ -984,57 +975,17 @@ class _CartItemCard extends StatelessWidget {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
-
-                                // السعر الأصلي مع خط (إذا كان هناك خصم)
-                                if (hasDiscount) ...[
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    "${totalOriginalPrice!.toStringAsFixed(2)} $currency",
-                                    style: TextStyle(
-                                      fontSize: screenWidth * 0.03,
-                                      color: Colors.grey[600],
-                                      decoration: TextDecoration.lineThrough,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ],
-
-                                // نسبة الخصم (إذا كان هناك خصم)
-                                if (hasDiscount) ...[
-                                  const SizedBox(height: 4),
-                                  Container(
-                                    padding: EdgeInsets.symmetric(
-                                      horizontal: screenWidth * 0.02,
-                                      vertical: screenHeight * 0.002,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: KprimaryColor.withOpacity(0.1),
-                                      borderRadius: BorderRadius.circular(4),
-                                    ),
-                                    child: Text(
-                                      "${discountPercentage.toStringAsFixed(0)}% ${S.of(context).discount}",
-                                      style: TextStyle(
-                                        fontSize: screenWidth * 0.025,
-                                        color: KprimaryColor,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ),
-                                ],
                               ],
                             ),
                           ),
 
                           SizedBox(width: screenWidth * 0.02),
 
-                          // ================= CONTROLS =================
                           IgnorePointer(
                             ignoring: isUpdating,
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                // MINUS
                                 GestureDetector(
                                   onTap: (currentQuantity > 1) ? onDecrement : null,
                                   child: Container(
@@ -1058,7 +1009,6 @@ class _CartItemCard extends StatelessWidget {
 
                                 SizedBox(width: screenWidth * 0.015),
 
-                                // QUANTITY
                                 Container(
                                   constraints: BoxConstraints(
                                     minWidth: screenWidth * 0.07,
@@ -1081,7 +1031,6 @@ class _CartItemCard extends StatelessWidget {
 
                                 SizedBox(width: screenWidth * 0.015),
 
-                                // PLUS
                                 GestureDetector(
                                   onTap: !isUpdating ? onIncrement : null,
                                   child: Container(

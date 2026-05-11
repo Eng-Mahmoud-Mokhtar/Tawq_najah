@@ -1,18 +1,17 @@
-import 'dart:convert';
-
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:percent_indicator/linear_percent_indicator.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shimmer/shimmer.dart';
-
 import '../../../../../../../Core/Services/api_constants.dart';
 import '../../../../../../../Core/Widgets/AppBar.dart';
 import '../../../../../../../Core/utiles/Colors.dart';
 import '../../../../../../../generated/l10n.dart';
 
 class AccountInfoSeller extends StatefulWidget {
-  const AccountInfoSeller({Key? key}) : super(key: key);
+  const AccountInfoSeller({super.key});
 
   @override
   State<AccountInfoSeller> createState() => _AccountInfoSellerState();
@@ -30,6 +29,11 @@ class _AccountInfoSellerState extends State<AccountInfoSeller>
   String? _planError;
   String? _planStartDate;
   String? _planEndDate;
+
+  // Renewal states
+  bool _showPeriodSelector = false;
+  String? _selectedPeriod;
+  bool _isSubmittingRenew = false;
 
   // Ratings state
   bool _loadingRates = true;
@@ -50,7 +54,6 @@ class _AccountInfoSellerState extends State<AccountInfoSeller>
       if (!_tabController.indexIsChanging) {
         Future.microtask(() {
           if (mounted) setState(() {});
-          debugPrint('[AccountInfoSeller] Tab changed to index=${_tabController.index}');
         });
       }
     });
@@ -59,7 +62,6 @@ class _AccountInfoSellerState extends State<AccountInfoSeller>
   }
 
   Future<void> _loadAll() async {
-    debugPrint('[AccountInfoSeller] Loading plan details and rates ...');
     setState(() {
       _loadingPlan = true;
       _planError = null;
@@ -67,20 +69,18 @@ class _AccountInfoSellerState extends State<AccountInfoSeller>
       _ratesError = null;
       _hasConnectionError = false;
       _globalErrorMessage = null;
+      _showPeriodSelector = false;
+      _selectedPeriod = null;
     });
 
     try {
       final plan = await _api.getSellerPlanDetails();
-      debugPrint('[AccountInfoSeller] Parsed plan details raw: start=${plan.startDate}, end=${plan.endDate}');
       setState(() {
         _planStartDate = _formatDisplayDate(plan.startDate);
         _planEndDate = _formatDisplayDate(plan.endDate);
         _loadingPlan = false;
       });
-      debugPrint('[AccountInfoSeller] Formatted plan dates: start=$_planStartDate, end=$_planEndDate');
-    } catch (e, st) {
-      debugPrint('[AccountInfoSeller] Error loading plan details: $e');
-      debugPrint('[AccountInfoSeller] Stack: $st');
+    } catch (e) {
       setState(() {
         _planError = e.toString();
         _loadingPlan = false;
@@ -91,24 +91,18 @@ class _AccountInfoSellerState extends State<AccountInfoSeller>
 
     try {
       final rates = await _api.getSellerRates();
-      debugPrint('[AccountInfoSeller] Parsed rates: overall=${rates.overall}, distribution=${rates.distribution}');
       final normalized = _normalizeDistribution(rates.distribution);
       setState(() {
         _overallRating = rates.overall;
         _ratesDistribution = normalized;
         _loadingRates = false;
       });
-      debugPrint('[AccountInfoSeller] Normalized distribution (5..1): $_ratesDistribution');
-    } catch (e, st) {
-      debugPrint('[AccountInfoSeller] Error loading rates: $e');
-      debugPrint('[AccountInfoSeller] Stack: $st');
+    } catch (e) {
       setState(() {
         _ratesError = e.toString();
         _loadingRates = false;
         _hasConnectionError = _hasConnectionError || _isNetworkError(e);
-        if (_globalErrorMessage == null) {
-          _globalErrorMessage = _getUserFriendlyErrorMessage(e.toString());
-        }
+        _globalErrorMessage ??= _getUserFriendlyErrorMessage(e.toString());
       });
     }
   }
@@ -124,21 +118,22 @@ class _AccountInfoSellerState extends State<AccountInfoSeller>
   }
 
   String _getUserFriendlyErrorMessage(String technicalMessage) {
+    final s = S.of(context);
     final lowerMessage = technicalMessage.toLowerCase();
 
     if (lowerMessage.contains('timeout') || lowerMessage.contains('timed out')) {
-      return S.current.connectionTimeout;
+      return s.timeoutError;
     } else if (lowerMessage.contains('no internet') || lowerMessage.contains('network')) {
-      return S.current.connectionError;
+      return s.networkError;
     } else if (lowerMessage.contains('server') || lowerMessage.contains('500') || lowerMessage.contains('502')) {
-      return S.current.serverError;
+      return s.serverError;
     } else if (lowerMessage.contains('unauthorized') || lowerMessage.contains('401')) {
-      return S.current.sessionExpired;
+      return s.sessionExpired;
     } else if (lowerMessage.contains('token') || lowerMessage.contains('login')) {
-      return S.current.pleaseLoginFirst;
+      return s.pleaseLoginFirst;
     }
 
-    return S.current.failedToLoadData;
+    return s.defaultError;
   }
 
   @override
@@ -147,7 +142,6 @@ class _AccountInfoSellerState extends State<AccountInfoSeller>
     super.dispose();
   }
 
-  // Utilities
   List<double> _normalizeDistribution(List<double> raw) {
     if (raw.isEmpty) return [0, 0, 0, 0, 0];
 
@@ -194,118 +188,40 @@ class _AccountInfoSellerState extends State<AccountInfoSeller>
     return s;
   }
 
-  void _showRenewDialog(BuildContext context) {
+  void _showErrorDialog(String message) {
     final s = S.of(context);
-    final screenWidth = MediaQuery.of(context).size.width;
-
-    debugPrint('[AccountInfoSeller] Renew action requested');
     showDialog(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(screenWidth * 0.03),
-          side: BorderSide(color: Colors.grey.shade300),
-        ),
-        titlePadding: EdgeInsets.only(
-          top: screenWidth * 0.04,
-          left: screenWidth * 0.04,
-          right: screenWidth * 0.04,
-        ),
-        contentPadding: EdgeInsets.symmetric(
-          horizontal: screenWidth * 0.04,
-          vertical: screenWidth * 0.02,
-        ),
-        title: Row(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        title: Column(
           children: [
-            Container(
-              padding: EdgeInsets.all(screenWidth * 0.015),
-              decoration: BoxDecoration(
-                color: KprimaryColor,
-                shape: BoxShape.circle,
-              ),
-              child: Icon(Icons.check, color: Colors.white, size: screenWidth * 0.05),
-            ),
-            SizedBox(width: screenWidth * 0.02),
-            Expanded(
-              child: Text(
-                s.renew_contract,
-                style: TextStyle(
-                  fontSize: screenWidth * 0.04,
-                  fontWeight: FontWeight.bold,
-                  color: KprimaryText,
-                ),
-              ),
-            ),
+            const Icon(Icons.error, color: Colors.red, size: 50),
+            const SizedBox(height: 10),
+            Text(s.failedTitle, style: const TextStyle(fontWeight: FontWeight.bold)),
           ],
         ),
-        content: Text(
-          s.renew_success,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: screenWidth * 0.035,
-            color: Colors.grey[800],
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        actionsPadding: EdgeInsets.only(
-          left: screenWidth * 0.04,
-          right: screenWidth * 0.04,
-          bottom: screenWidth * 0.03,
-        ),
+        content: Text(message, textAlign: TextAlign.center),
         actions: [
-          Row(
-            children: [
-              Expanded(
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: KprimaryColor,
-                    minimumSize: Size(0, screenWidth * 0.12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  onPressed: () {
-                    debugPrint('[AccountInfoSeller] Renew confirmed by user');
-                    Navigator.pop(ctx);
-                  },
-                  child: Text(
-                    s.yes,
-                    style: TextStyle(color: Colors.white, fontSize: screenWidth * 0.035),
-                  ),
-                ),
-              ),
-              SizedBox(width: screenWidth * 0.03),
-              Expanded(
-                child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    side: BorderSide(color: Colors.grey.shade400),
-                    minimumSize: Size(0, screenWidth * 0.12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  onPressed: () {
-                    debugPrint('[AccountInfoSeller] Renew dismissed by user');
-                    Navigator.pop(ctx);
-                  },
-                  child: Text(
-                    s.no,
-                    style: TextStyle(color: Colors.black87, fontSize: screenWidth * 0.035),
-                  ),
-                ),
-              ),
-            ],
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: KprimaryColor),
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(s.ok, style: const TextStyle(color: Colors.white)),
+            ),
           ),
         ],
       ),
     );
   }
 
-  // ==================== تصميم فشل الاتصال الموحد ====================
   Widget _buildErrorState(BuildContext context) {
     final screenWidth = MediaQuery.of(context).size.width;
     final screenHeight = MediaQuery.of(context).size.height;
+    final s = S.of(context);
 
     return SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
@@ -315,21 +231,21 @@ class _AccountInfoSellerState extends State<AccountInfoSeller>
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             SizedBox(height: screenHeight * 0.04),
-                  Icon(
-                    Icons.network_check,
-                    color: Colors.grey,
-                    size: screenWidth * 0.15,
-                  ),
-                  SizedBox(height: screenHeight * 0.02),
-                  Text(
-                    S.of(context).connectionTimeout,
-                    style: TextStyle(
-                      fontSize: screenWidth * 0.035,
-                      color: Colors.grey,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
+            Icon(
+              Icons.network_check,
+              color: Colors.grey,
+              size: screenWidth * 0.15,
+            ),
+            SizedBox(height: screenHeight * 0.02),
+            Text(
+              s.timeoutError,
+              style: TextStyle(
+                fontSize: screenWidth * 0.035,
+                color: Colors.grey,
+                fontWeight: FontWeight.w600,
+              ),
+              textAlign: TextAlign.center,
+            ),
             SizedBox(height: screenHeight * 0.04),
             Padding(
               padding: EdgeInsets.symmetric(horizontal: screenWidth * 0.1),
@@ -343,7 +259,7 @@ class _AccountInfoSellerState extends State<AccountInfoSeller>
                   ),
                 ),
                 child: Text(
-                  S.of(context).tryAgain,
+                  s.tryAgain,
                   style: TextStyle(
                     fontSize: screenWidth * 0.035,
                     color: Colors.white,
@@ -359,7 +275,6 @@ class _AccountInfoSellerState extends State<AccountInfoSeller>
     );
   }
 
-  // Shimmer helpers
   Widget _shimmerWrapper({required Widget child}) {
     return Shimmer.fromColors(
       baseColor: Colors.grey.shade300,
@@ -392,11 +307,10 @@ class _AccountInfoSellerState extends State<AccountInfoSeller>
 
   @override
   Widget build(BuildContext context) {
-    final s = S.of(context);
     final screenWidth = MediaQuery.of(context).size.width;
     final screenHeight = MediaQuery.of(context).size.height;
+    final s = S.of(context);
 
-    // إذا كان هناك خطأ اتصال، نعرض شاشة الخطأ
     if (_hasConnectionError && (_loadingPlan || _loadingRates)) {
       return Scaffold(
         backgroundColor: SecoundColor,
@@ -410,7 +324,6 @@ class _AccountInfoSellerState extends State<AccountInfoSeller>
       appBar: CustomAppBar(title: s.AccountInfo),
       body: Column(
         children: [
-          // Tabs
           TabBar(
             controller: _tabController,
             labelColor: KprimaryColor,
@@ -433,15 +346,13 @@ class _AccountInfoSellerState extends State<AccountInfoSeller>
               Tab(text: s.ratings),
             ],
           ),
-
-          // محتوى التابات
           Expanded(
             child: TabBarView(
               controller: _tabController,
               physics: const NeverScrollableScrollPhysics(),
               children: [
-                _buildContractTab(context, screenWidth, screenHeight, s),
-                _buildRatingsTab(context, screenWidth, screenHeight, s),
+                _buildContractTab(context, screenWidth, screenHeight),
+                _buildRatingsTab(context, screenWidth, screenHeight),
               ],
             ),
           ),
@@ -454,12 +365,11 @@ class _AccountInfoSellerState extends State<AccountInfoSeller>
       BuildContext context,
       double screenWidth,
       double screenHeight,
-      S s,
       ) {
-    // إذا كان هناك خطأ اتصال في هذا التبويب فقط
     if (_planError != null && _isNetworkError(_planError)) {
       return _buildErrorState(context);
     }
+    final s = S.of(context);
 
     return RefreshIndicator(
       onRefresh: _loadAll,
@@ -470,7 +380,6 @@ class _AccountInfoSellerState extends State<AccountInfoSeller>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Start Date
               Container(
                 width: double.infinity,
                 padding: EdgeInsets.symmetric(
@@ -515,7 +424,6 @@ class _AccountInfoSellerState extends State<AccountInfoSeller>
               ),
               SizedBox(height: screenHeight * 0.02),
 
-              // End Date
               Container(
                 width: double.infinity,
                 padding: EdgeInsets.symmetric(
@@ -559,42 +467,143 @@ class _AccountInfoSellerState extends State<AccountInfoSeller>
                 ),
               ),
 
-              SizedBox(height: screenHeight * 0.03),
+              SizedBox(height: screenHeight * 0.02),
 
-              // Renew button
-              _loadingPlan
-                  ? _shimmerWrapper(
-                child: Container(
-                  width: double.infinity,
-                  height: screenWidth * 0.12,
-                  decoration: BoxDecoration(
-                    color: Colors.grey.shade300,
-                    borderRadius: BorderRadius.circular(screenWidth * 0.03),
+              Row(
+                children: [
+                  Checkbox(
+                    value: _showPeriodSelector,
+                    activeColor: KprimaryColor,
+                    onChanged: (v) {
+                      setState(() {
+                        _showPeriodSelector = v ?? false;
+                        if (!_showPeriodSelector) {
+                          _selectedPeriod = null;
+                        }
+                      });
+                    },
                   ),
-                ),
-              )
-                  : SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: () => _showRenewDialog(context),
-                  icon: const Icon(Icons.refresh, color: Colors.white),
-                  label: Padding(
-                    padding: EdgeInsets.symmetric(vertical: screenHeight * 0.015),
-                    child: Text(
-                      s.renew_contract,
-                      style: TextStyle(
-                        fontSize: screenWidth * 0.035,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                      ),
+                  Text(
+                    s.renew_contract,
+                    style: TextStyle(
+                      fontSize: screenWidth * 0.035,
+                      fontWeight: FontWeight.w500,
+                      color: KprimaryText,
                     ),
                   ),
+                ],
+              ),
+
+              if (_showPeriodSelector) ...[
+                SizedBox(height: screenHeight * 0.015),
+                Container(
+                  padding: EdgeInsets.symmetric(horizontal: screenWidth * 0.03),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.grey.shade300),
+                  ),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<String>(
+                      value: _selectedPeriod,
+                      hint: Text(
+                        s.duration,
+                        style: TextStyle(
+                          fontSize: screenWidth * 0.03,
+                          color: Colors.grey.shade600,
+                        ),
+                      ),
+                      isExpanded: true,
+                      icon: Icon(Icons.keyboard_arrow_down, color: Colors.grey.shade600),
+                      dropdownColor: Colors.white,
+                      style: TextStyle(
+                        fontSize: screenWidth * 0.03,
+                        color: KprimaryText,
+                        fontWeight: FontWeight.w500,
+                      ),
+                      items: [
+                        DropdownMenuItem(value: '3', child: Text(s.threeMonths)),
+                        DropdownMenuItem(value: '6', child: Text(s.sixMonths)),
+                        DropdownMenuItem(value: '12', child: Text(s.oneYear)),
+                      ],
+                      onChanged: (v) {
+                        setState(() {
+                          _selectedPeriod = v;
+                        });
+                      },
+                    ),
+                  ),
+                ),
+              ],
+
+              SizedBox(height: screenHeight * 0.03),
+
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  onPressed: (_selectedPeriod == null || _isSubmittingRenew)
+                      ? null
+                      : () async {
+                    setState(() {
+                      _isSubmittingRenew = true;
+                    });
+
+                    try {
+                      final paymentData = await _api.renewPlan(_selectedPeriod!);
+
+                      if (paymentData['checkout_url'] == null || paymentData['checkout_url']!.isEmpty) {
+                        throw Exception(s.invalidData);
+                      }
+
+                      if (!mounted) return;
+
+                      final result = await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => PaymentWebView(
+                            checkoutUrl: paymentData['checkout_url']!,
+                            clientSecret: paymentData['client_secret']!,
+                            publicKey: paymentData['public_key']!,
+                          ),
+                        ),
+                      );
+
+                    } catch (e) {
+                      if (mounted) _showErrorDialog(e.toString());
+                    } finally {
+                      if (mounted) {
+                        setState(() {
+                          _isSubmittingRenew = false;
+                        });
+                      }
+                    }
+                  },
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xff1D3A77),
+                    backgroundColor: (_selectedPeriod == null)
+                        ? Colors.grey.shade400
+                        : const Color(0xff1D3A77),
+                    minimumSize: Size(double.infinity, screenHeight * 0.065),
+                    padding: EdgeInsets.symmetric(vertical: screenHeight * 0.015),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(screenWidth * 0.03),
                     ),
-                    elevation: 3,
+                  ),
+                  child: _isSubmittingRenew
+                      ? SizedBox(
+                    height: screenHeight * 0.025,
+                    width: screenHeight * 0.025,
+                    child: const CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      color: Colors.white,
+                    ),
+                  )
+                      : Text(
+                    s.renew_contract,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
               ),
@@ -609,12 +618,11 @@ class _AccountInfoSellerState extends State<AccountInfoSeller>
       BuildContext context,
       double screenWidth,
       double screenHeight,
-      S s,
       ) {
     if (_ratesError != null && _isNetworkError(_ratesError)) {
       return _buildErrorState(context);
     }
-
+    final s = S.of(context);
     final starPercents = _ratesDistribution.length == 5 ? _ratesDistribution : [0, 0, 0, 0, 0];
 
     return RefreshIndicator(
@@ -640,7 +648,6 @@ class _AccountInfoSellerState extends State<AccountInfoSeller>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                // Overall rating row
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -686,7 +693,6 @@ class _AccountInfoSellerState extends State<AccountInfoSeller>
 
                 SizedBox(height: screenHeight * 0.02),
 
-                // Stars distribution rows (5..1)
                 ListView.builder(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
@@ -761,23 +767,257 @@ class _AccountInfoSellerState extends State<AccountInfoSeller>
 
 // ============================== API layer ==============================
 
+class PaymentWebView extends StatefulWidget {
+  final String checkoutUrl;
+  final String clientSecret;
+  final String publicKey;
+
+  const PaymentWebView({
+    super.key,
+    required this.checkoutUrl,
+    required this.clientSecret,
+    required this.publicKey,
+  });
+
+  @override
+  State<PaymentWebView> createState() => _PaymentWebViewState();
+}
+
+class _PaymentWebViewState extends State<PaymentWebView> {
+  InAppWebViewController? _webViewController;
+  bool _isProcessingPayment = false;
+  bool _showWebView = true;
+  bool _isPaymentCompleted = false;
+
+  @override
+  void dispose() {
+    _webViewController?.dispose();
+    super.dispose();
+  }
+
+  void _handleSuccess() {
+    if (_isPaymentCompleted) return;
+    _isPaymentCompleted = true;
+
+    if (mounted) {
+      Navigator.of(context).pop(
+      );
+    }
+  }
+
+  void _handleFailure() {
+    if (_isPaymentCompleted) return;
+    _isPaymentCompleted = true;
+    if (mounted) {
+      Navigator.of(context).pop();
+
+    }
+  }
+
+  void _showCancelPaymentDialog() {
+    if (_isPaymentCompleted) return;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        backgroundColor: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        title: Text(
+          S.of(context).confirm,
+          style: const TextStyle(
+            color: KprimaryText,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        content: Text(
+          S.of(context).cancelPaymentConfirm,
+          style: const TextStyle(color: KprimaryText),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(
+              S.of(context).no,
+              style: const TextStyle(color: KprimaryText),
+            ),
+          ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context); // Close dialog
+              if (mounted) {
+                _handleFailure();
+              }
+            },
+            child: Text(
+              S.of(context).yes,
+              style: const TextStyle(color: Colors.red),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInAppWebView() {
+    if (widget.checkoutUrl.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    return InAppWebView(
+      initialUrlRequest: URLRequest(url: WebUri(widget.checkoutUrl)),
+      initialOptions: InAppWebViewGroupOptions(
+        crossPlatform: InAppWebViewOptions(
+          javaScriptEnabled: true,
+          useOnLoadResource: true,
+        ),
+        android: AndroidInAppWebViewOptions(
+          mixedContentMode: AndroidMixedContentMode.MIXED_CONTENT_ALWAYS_ALLOW,
+        ),
+      ),
+      onWebViewCreated: (controller) => _webViewController = controller,
+      onLoadStart: (controller, url) async {
+        setState(() => _isProcessingPayment = true);
+      },
+      onLoadStop: (controller, url) async {
+        if (mounted) {
+          setState(() => _isProcessingPayment = false);
+        }
+      },
+      shouldOverrideUrlLoading: (controller, navigationAction) async {
+        final url = navigationAction.request.url.toString();
+        final uri = Uri.parse(url);
+        final path = uri.path.toLowerCase();
+
+        bool isReturnUrl = path.contains('/payment-status') ||
+            path.contains('/confirmedorders') ||
+            path.contains('/paymentpage') ||
+            path.contains('/success') ||
+            path.contains('/fail') ||
+            path.contains('/cancel') ||
+            path.contains('/error') ||
+            url.contains('return') ||
+            url.contains('callback');
+
+        if (isReturnUrl) {
+          final isSuccess = path.contains('/success') ||
+              uri.queryParameters['success'] == 'true' ||
+              uri.queryParameters['status'] == 'success' ||
+              uri.queryParameters['payment_status'] == 'completed' ||
+              url.contains('success=true') ||
+              url.contains('status=success');
+
+          if (isSuccess) {
+            Future.delayed(const Duration(milliseconds: 500), () {
+              if (mounted) _handleSuccess();
+            });
+          } else {
+            _handleFailure();
+          }
+          return NavigationActionPolicy.CANCEL;
+        }
+        return NavigationActionPolicy.ALLOW;
+      },
+      onLoadError: (controller, url, code, message) {
+        print('=== WebView Error === Code: $code, Message: $message');
+        setState(() => _isProcessingPayment = false);
+        _handleFailure();
+      },
+      onReceivedHttpError: (controller, request, errorResponse) {
+        final url = request.url.toString();
+        if (url.contains('google-analytics') ||
+            url.contains('doubleclick') ||
+            url.contains('favicon.ico')) {
+          return;
+        }
+
+        setState(() => _isProcessingPayment = false);
+        _handleFailure();
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.of(context).size.width;
+
+    return WillPopScope(
+      onWillPop: () async {
+        if (_showWebView && !_isPaymentCompleted) {
+          _showCancelPaymentDialog();
+          return false;
+        }
+        return true;
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(
+            S.of(context).securePayment,
+            style: TextStyle(
+              fontSize: screenWidth * 0.04,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          backgroundColor: SecoundColor,
+          leading: IconButton(
+            icon: Icon(Icons.arrow_back, size: screenWidth * 0.06),
+            onPressed: _showCancelPaymentDialog,
+          ),
+        ),
+        body: Stack(
+          children: [
+            if (_showWebView)
+              Container(
+                color: Colors.white,
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: Stack(
+                        children: [
+                          _buildInAppWebView(),
+                          if (_isProcessingPayment)
+                            Container(
+                              color: Colors.black.withOpacity(0.3),
+                              child: Center(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const CircularProgressIndicator(
+                                      valueColor: AlwaysStoppedAnimation<Color>(
+                                        KprimaryColor,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    Text(
+                                      S.of(context).loadingPaymentPage,
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: screenWidth * 0.04,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _AccountInfoApi {
   _AccountInfoApi({
     Dio? dio,
     FlutterSecureStorage? storage,
   })  : _dio = dio ?? Dio(),
-        _storage = storage ?? const FlutterSecureStorage() {
-    // Log all requests/responses in terminal
-    _dio.interceptors.add(LogInterceptor(
-      request: true,
-      requestHeader: true,
-      requestBody: true,
-      responseHeader: false,
-      responseBody: true,
-      error: true,
-      logPrint: (obj) => debugPrint(obj.toString()),
-    ));
-  }
+        _storage = storage ?? const FlutterSecureStorage();
 
   final Dio _dio;
   final FlutterSecureStorage _storage;
@@ -785,85 +1025,133 @@ class _AccountInfoApi {
   static const String baseUrl = ApiConstants.baseUrl;
   static const String ratesEndpoint = '$baseUrl/user/saller-rates';
   static const String planDetailsEndpoint = '$baseUrl/user/auth/saller-plan-details';
+  static const String renewPlanEndpoint = '$baseUrl/user/auth/saller-renew-plan';
 
   Future<String?> _getToken() async {
     final token = await _storage.read(key: 'user_token');
-    debugPrint('[AccountInfoAPI] Read token: ${token != null && token.isNotEmpty ? '***' : 'null/empty'}');
     return token;
   }
 
   Options _buildOptions(String token) {
-    final opts = Options(headers: {
-      'Authorization': 'Bearer $token',
-      'Accept': 'application/json',
-    });
-    debugPrint('[AccountInfoAPI] Built headers: ${jsonEncode(opts.headers)}');
-    return opts;
+    return Options(
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+      },
+    );
   }
 
   Future<_SellerPlanDetails> getSellerPlanDetails() async {
     final token = await _getToken();
     if (token == null || token.isEmpty) {
-      debugPrint('[AccountInfoAPI] ERROR: Missing token for plan details');
       throw Exception('Token is missing. Please login.');
     }
 
-    debugPrint('[AccountInfoAPI] GET $planDetailsEndpoint');
     final res = await _dio.get(
       planDetailsEndpoint,
       options: _buildOptions(token),
     );
-    debugPrint('[AccountInfoAPI] Plan details statusCode=${res.statusCode}');
-    _prettyLog('[AccountInfoAPI] Plan details response', res.data);
 
-    if ((res.statusCode ?? 500) >= 200 && (res.statusCode ?? 500) < 300) {
+    if (res.statusCode != null && res.statusCode! >= 200 && res.statusCode! < 300) {
       final model = _SellerPlanDetails.fromAny(res.data);
-      debugPrint('[AccountInfoAPI] Parsed plan model: start=${model.startDate}, end=${model.endDate}');
       return model;
     }
-    throw Exception('Failed to load plan details: ${res.statusCode}');
+
+    final errorMsg = _extractErrorMessage(res.data);
+    throw Exception(errorMsg ?? 'Failed to load plan details: ${res.statusCode}');
   }
 
   Future<_SellerRates> getSellerRates() async {
     final token = await _getToken();
     if (token == null || token.isEmpty) {
-      debugPrint('[AccountInfoAPI] ERROR: Missing token for rates');
       throw Exception('Token is missing. Please login.');
     }
 
-    debugPrint('[AccountInfoAPI] GET $ratesEndpoint');
     final res = await _dio.get(
       ratesEndpoint,
       options: _buildOptions(token),
     );
-    debugPrint('[AccountInfoAPI] Rates statusCode=${res.statusCode}');
-    _prettyLog('[AccountInfoAPI] Rates response', res.data);
 
-    if ((res.statusCode ?? 500) >= 200 && (res.statusCode ?? 500) < 300) {
+    if (res.statusCode != null && res.statusCode! >= 200 && res.statusCode! < 300) {
       final model = _SellerRates.fromAny(res.data);
-      debugPrint('[AccountInfoAPI] Parsed rates model: overall=${model.overall}, distribution=${model.distribution}');
       return model;
     }
-    throw Exception('Failed to load rates: ${res.statusCode}');
+
+    final errorMsg = _extractErrorMessage(res.data);
+    throw Exception(errorMsg ?? 'Failed to load rates: ${res.statusCode}');
   }
 
-  void _prettyLog(String label, dynamic data) {
+  Future<Map<String, String>> renewPlan(String period) async {
+    final token = await _getToken();
+    if (token == null || token.isEmpty) {
+      throw Exception('Token is missing. Please login.');
+    }
+
+    final formData = FormData.fromMap({
+      'period': period,
+      'platform': 'flutter',
+    });
+
     try {
-      final encoder = const JsonEncoder.withIndent('  ');
-      final pretty = encoder.convert(_toEncodable(data));
-      debugPrint('$label:\n$pretty');
-    } catch (_) {
-      debugPrint('$label (raw): ${data.toString()}');
+      final res = await _dio.post(
+        renewPlanEndpoint,
+        data: formData,
+        options: _buildOptions(token),
+      );
+
+      if (res.statusCode != null && res.statusCode! >= 200 && res.statusCode! < 300) {
+        final data = res.data;
+
+        if (data is Map) {
+          if (data['status'] == 200 && data['data'] != null) {
+            final paymentData = data['data'] as Map;
+            return {
+              'client_secret': paymentData['client_secret']?.toString() ?? '',
+              'public_key': paymentData['public_key']?.toString() ?? '',
+              'checkout_url': paymentData['checkout_url']?.toString() ?? '',
+            };
+          }
+
+          if (data['checkout_url'] != null) {
+            return {
+              'client_secret': data['client_secret']?.toString() ?? '',
+              'public_key': data['public_key']?.toString() ?? '',
+              'checkout_url': data['checkout_url']?.toString() ?? '',
+            };
+          }
+        }
+
+        throw Exception('Invalid response format from server');
+      }
+
+      final errorMsg = _extractErrorMessage(res.data);
+      throw Exception(errorMsg ?? 'Failed to renew plan: ${res.statusCode}');
+
+    } on DioException catch (e) {
+      if (e.response != null) {
+        final errorMsg = _extractErrorMessage(e.response?.data);
+        throw Exception(errorMsg ?? 'Network error: ${e.message}');
+      }
+      throw Exception('Connection error: ${e.message}');
     }
   }
 
-  dynamic _toEncodable(dynamic data) {
-    if (data is Map || data is List) return data;
-    try {
-      return jsonDecode(data.toString());
-    } catch (_) {
-      return {'value': data.toString()};
+  String? _extractErrorMessage(dynamic data) {
+    if (data is Map) {
+      if (data['message'] != null && data['message'].toString().isNotEmpty) {
+        return data['message'].toString();
+      }
+      if (data['error'] != null && data['error'].toString().isNotEmpty) {
+        return data['error'].toString();
+      }
+      if (data['errors'] != null && data['errors'] is Map) {
+        final errors = data['errors'] as Map;
+        if (errors.isNotEmpty) {
+          return errors.values.first.toString();
+        }
+      }
     }
+    return null;
   }
 }
 
@@ -873,7 +1161,6 @@ class _SellerPlanDetails {
 
   _SellerPlanDetails({this.startDate, this.endDate});
 
-  // Flexible parser for varied backend shapes
   static _SellerPlanDetails fromAny(dynamic data) {
     Map<String, dynamic>? map;
 
@@ -883,7 +1170,6 @@ class _SellerPlanDetails {
       map = data.first as Map<String, dynamic>;
     }
 
-    // If wrapper like {data: {...}}
     if (map != null && map['data'] is Map<String, dynamic>) {
       map = map['data'] as Map<String, dynamic>;
     }
@@ -909,7 +1195,6 @@ class _SellerPlanDetails {
 
 class _SellerRates {
   final double overall;
-  // distribution ordered by stars 5..1 as fractions 0..1
   final List<double> distribution;
 
   _SellerRates({
@@ -917,19 +1202,15 @@ class _SellerRates {
     required this.distribution,
   });
 
-  // Parse list shape {status, message, data: [ {rate,count,percentage}, ... ]}
   static _SellerRates fromAny(dynamic data) {
     Map<String, dynamic>? map;
     if (data is Map<String, dynamic>) {
       map = data;
     }
 
-    // If top-level contains "data" as a List with items {rate,count,percentage}
     if (map != null && map['data'] is List) {
       final list = (map['data'] as List).whereType<Map>().toList();
-      debugPrint('[SellerRates.fromAny] Detected list of rates items, len=${list.length}');
 
-      // Buckets keyed by star value
       final bucketsCount = <int, double>{1: 0, 2: 0, 3: 0, 4: 0, 5: 0};
       final bucketsPercent = <int, double>{1: 0, 2: 0, 3: 0, 4: 0, 5: 0};
 
@@ -937,7 +1218,6 @@ class _SellerRates {
       bool anyPercent = false;
 
       for (final item in list) {
-        // keys: rate (1..5), count, percentage like "75%"
         final rateRaw = item['rate'] ?? item['stars'] ?? item['star'] ?? item['rating'];
         int? star;
         if (rateRaw is num) star = rateRaw.toInt();
@@ -968,7 +1248,6 @@ class _SellerRates {
         }
       }
 
-      // Build distribution in order [5,4,3,2,1]
       List<double> distribution;
       double overall;
 
@@ -1000,7 +1279,6 @@ class _SellerRates {
           (bucketsPercent[2] ?? 0),
           (bucketsPercent[1] ?? 0),
         ];
-        // Weighted average based on percents
         final sumPerc = distribution.fold<double>(0, (p, c) => p + c);
         overall = sumPerc > 0
             ? ((bucketsPercent[5] ?? 0) * 5 +
@@ -1015,11 +1293,9 @@ class _SellerRates {
         overall = 0;
       }
 
-      debugPrint('[SellerRates.fromAny] Computed distribution(5..1)=$distribution, overall=$overall');
       return _SellerRates(overall: overall, distribution: distribution);
     }
 
-    // Fallback: unwrap "data" if map
     if (map != null && map['data'] is Map<String, dynamic>) {
       map = map['data'] as Map<String, dynamic>;
     }
@@ -1110,14 +1386,12 @@ class _SellerRates {
       ];
     }
 
-    // Ensure 5 buckets
     if (dist.length < 5) {
       dist = [...dist, ...List<double>.filled(5 - dist.length, 0)];
     } else if (dist.length > 5) {
       dist = dist.take(5).toList();
     }
 
-    debugPrint('[SellerRates.fromAny] Fallback distribution=$dist, overall=$overall');
     return _SellerRates(overall: overall, distribution: dist);
   }
 }

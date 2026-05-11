@@ -34,7 +34,6 @@ class _MyStoreState extends State<MyStore> with RouteAware {
   bool _hasError = false;
   String _errorMessage = '';
   List<Map<String, dynamic>> _displayedAds = [];
-
   static const String _baseUrl = ApiConstants.baseUrl;
 
   @override
@@ -98,7 +97,7 @@ class _MyStoreState extends State<MyStore> with RouteAware {
       _cancelToken = CancelToken();
 
       final response = await _dio.get(
-        '$_baseUrl/user/products-my-ads',
+        '$_baseUrl/saller/products/list-product-ad',
         options: Options(headers: headers, validateStatus: (_) => true),
         cancelToken: _cancelToken,
       );
@@ -107,31 +106,38 @@ class _MyStoreState extends State<MyStore> with RouteAware {
 
       if (response.statusCode == 200) {
         final responseMap = response.data as Map<String, dynamic>;
-        final data = responseMap['data'];
 
-        List<dynamic> adsJson;
-        if (data is Map<String, dynamic>) {
-          if (data.containsKey('data') && data['data'] is List) {
-            adsJson = data['data'] as List<dynamic>;
-          } else {
-            final values = data.values.toList();
-            adsJson = values.isNotEmpty && values[0] is List ? values[0] as List<dynamic> : [];
+        if (responseMap['status'] == 200) {
+          final data = responseMap['data'];
+
+          List<dynamic> adsJson = [];
+          if (data is List) {
+            adsJson = data;
+          } else if (data is Map<String, dynamic>) {
+            if (data.containsKey('data') && data['data'] is List) {
+              adsJson = data['data'] as List<dynamic>;
+            } else {
+              final values = data.values.toList();
+              adsJson = values.isNotEmpty && values[0] is List ? values[0] as List<dynamic> : [];
+            }
           }
-        } else if (data is List) {
-          adsJson = data;
+
+          final ads = adsJson.map((e) => e as Map<String, dynamic>).toList();
+
+          setState(() {
+            _displayedAds = ads;
+            _isLoading = false;
+          });
+          try {
+            context.read<MyPostsCubit>().loadAds(ads);
+          } catch (_) {}
         } else {
-          adsJson = [];
+          setState(() {
+            _isLoading = false;
+            _hasError = true;
+            _errorMessage = responseMap['message'] ?? 'Failed to load ads';
+          });
         }
-
-        final ads = adsJson.map((e) => e as Map<String, dynamic>).toList();
-
-        setState(() {
-          _displayedAds = ads;
-          _isLoading = false;
-        });
-        try {
-          context.read<MyPostsCubit>().loadAds(ads);
-        } catch (_) {}
       } else {
         setState(() {
           _isLoading = false;
@@ -188,21 +194,21 @@ class _MyStoreState extends State<MyStore> with RouteAware {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               SizedBox(height: screenHeight * 0.04),
-                    Icon(
-                      Icons.network_check,
-                      color: Colors.grey,
-                      size: screenWidth * 0.15,
-                    ),
-                    SizedBox(height: screenHeight * 0.02),
-                    Text(
-                      S.of(context).connectionTimeout,
-                      style: TextStyle(
-                        fontSize: screenWidth * 0.035,
-                        color: Colors.grey,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
+              Icon(
+                Icons.network_check,
+                color: Colors.grey,
+                size: screenWidth * 0.15,
+              ),
+              SizedBox(height: screenHeight * 0.02),
+              Text(
+                S.of(context).connectionTimeout,
+                style: TextStyle(
+                  fontSize: screenWidth * 0.035,
+                  color: Colors.grey,
+                  fontWeight: FontWeight.w600,
+                ),
+                textAlign: TextAlign.center,
+              ),
               SizedBox(height: screenHeight * 0.04),
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: screenWidth * 0.1),
@@ -275,22 +281,13 @@ class _MyStoreState extends State<MyStore> with RouteAware {
             ),
             textAlign: TextAlign.center,
           ),
-          SizedBox(height: screenHeight * 0.01),
-          Text(
-            S.of(context).noSuggestionsAvailable,
-            style: TextStyle(
-              fontSize: screenWidth * 0.035,
-              color: Colors.grey,
-            ),
-            textAlign: TextAlign.center,
-          ),
         ],
       ),
     );
   }
 
   String? _extractFirstImageUrl(Map<String, dynamic> ad) {
-    final images = ad['images'] ?? ad['image'] ?? ad['main_image'];
+    final images = ad['image'] ?? ad['images'] ?? ad['main_image'];
 
     if (images is String) {
       if (images.trim().isEmpty) return null;
@@ -324,6 +321,16 @@ class _MyStoreState extends State<MyStore> with RouteAware {
     return '$_baseUrl/$url';
   }
 
+  double _calculateDiscountedPrice(Map<String, dynamic> ad) {
+    final price = double.tryParse(ad['price']?.toString() ?? '0') ?? 0;
+    final discount = double.tryParse(ad['discount']?.toString() ?? '0') ?? 0;
+
+    if (discount > 0) {
+      return price * (1 - discount / 100);
+    }
+    return price;
+  }
+
   Widget _buildProductCard(
       Map<String, dynamic> ad,
       int originalIndex,
@@ -333,8 +340,11 @@ class _MyStoreState extends State<MyStore> with RouteAware {
     final cardWidth = (screenWidth - (screenWidth * 0.08 + 16)) / 2;
     final cardHeight = cardWidth * 1.4;
 
-    final price = ad['price']?.toString() ?? '0';
+    // Get price after discount
+    final discountedPrice = _calculateDiscountedPrice(ad);
+    final price = discountedPrice.toStringAsFixed(discountedPrice.truncateToDouble() == discountedPrice ? 0 : 2);
     final currency = _getCurrencyFromAd(ad);
+    final discountValue = ad['discount']?.toString() ?? '0';
 
     return GestureDetector(
       onTap: () {
@@ -401,19 +411,46 @@ class _MyStoreState extends State<MyStore> with RouteAware {
                       ),
                     ),
                     SizedBox(height: cardHeight * 0.01),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        "$price $currency",
-                        style: TextStyle(
-                          fontSize: cardHeight * 0.05,
-                          fontWeight: FontWeight.bold,
-                          color: const Color(0xffFF580E),
-                          fontFamily: 'Tajawal',
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: Text(
+                              "$price $currency",
+                              style: TextStyle(
+                                fontSize: cardHeight * 0.05,
+                                fontWeight: FontWeight.bold,
+                                color: const Color(0xffFF580E),
+                                fontFamily: 'Tajawal',
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                  ],
+
+                        if (discountValue != '0' && discountValue != '0.0')
+                          Container(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: cardWidth * 0.03,
+                              vertical: cardHeight * 0.01,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xffFF580E).withOpacity(0.1),
+                              borderRadius: BorderRadius.circular(cardWidth * 0.02),
+                            ),
+                            child: Text(
+                              "$discountValue%",
+                              style: TextStyle(
+                                fontSize: cardHeight * 0.04,
+                                fontWeight: FontWeight.bold,
+                                color: const Color(0xffFF580E),
+                                fontFamily: 'Tajawal',
+                              ),
+                            ),
+                          ),
+                      ],
+                    )                  ],
                 ),
               ),
             ),
@@ -435,11 +472,13 @@ class _MyStoreState extends State<MyStore> with RouteAware {
 
   Map<String, dynamic> _prepareProductDataForDetails(Map<String, dynamic> ad, String currency) {
     final productData = Map<String, dynamic>.from(ad);
+    final discountedPrice = _calculateDiscountedPrice(ad);
+
     productData['currency'] = currency;
     productData['currency_type'] = currency;
     productData['currencyType'] = currency;
-    productData['priceAfterDiscount'] = ad['price_after_discount'] ?? ad['price'];
-    productData['images'] = ad['images'] ?? [];
+    productData['priceAfterDiscount'] = discountedPrice;
+    productData['images'] = ad['image'] ?? ad['images'] ?? [];
 
     return productData;
   }

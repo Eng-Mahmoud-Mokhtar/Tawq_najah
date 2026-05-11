@@ -115,6 +115,9 @@ class MessageLookup extends MessageLookupByLibrary {
       "Verify Phone Number",
     ),
     "accessoriesCategory": MessageLookupByLibrary.simpleMessage("Accessories"),
+    "accountAlreadyExists": MessageLookupByLibrary.simpleMessage(
+      "Account number already exists",
+    ),
     "accountHolder": MessageLookupByLibrary.simpleMessage(
       "Account Holder Name",
     ),
@@ -647,6 +650,12 @@ class MessageLookup extends MessageLookupByLibrary {
     "mustAcceptTerms": MessageLookupByLibrary.simpleMessage(
       "You must accept the terms before continuing.",
     ),
+    "mustBe14Digits": MessageLookupByLibrary.simpleMessage(
+      "Must be exactly 14 digits",
+    ),
+    "mustContainNumbersOnly": MessageLookupByLibrary.simpleMessage(
+      "Must contain numbers only",
+    ),
     "mustLoginForSupport": MessageLookupByLibrary.simpleMessage(
       "You must log in to be able to submit an in-kind support request",
     ),
@@ -666,6 +675,9 @@ class MessageLookup extends MessageLookupByLibrary {
     "newPassword": MessageLookupByLibrary.simpleMessage("New Password"),
     "no": MessageLookupByLibrary.simpleMessage("No"),
     "noAdsYet": MessageLookupByLibrary.simpleMessage("No ads yet"),
+    "noChangesDetected": MessageLookupByLibrary.simpleMessage(
+      "No changes detected to save",
+    ),
     "noCharitiesAvailable": MessageLookupByLibrary.simpleMessage(
       "No charities are currently available",
     ),
@@ -1047,6 +1059,7 @@ class MessageLookup extends MessageLookupByLibrary {
     ),
     "unknown": MessageLookupByLibrary.simpleMessage("Unknown"),
     "unnamedProduct": MessageLookupByLibrary.simpleMessage("Unnamed product"),
+    "unpaid": MessageLookupByLibrary.simpleMessage("Unpaid"),
     "unsupportedPlatform": MessageLookupByLibrary.simpleMessage(
       "Invalid or unsupported platform",
     ),
@@ -1072,6 +1085,9 @@ class MessageLookup extends MessageLookupByLibrary {
     "verify": MessageLookupByLibrary.simpleMessage("Verify"),
     "verifying": MessageLookupByLibrary.simpleMessage("Verifying..."),
     "visa": MessageLookupByLibrary.simpleMessage("Visa"),
+    "visaUpdated": MessageLookupByLibrary.simpleMessage(
+      "Bank account updated successfully!",
+    ),
     "wallet": MessageLookupByLibrary.simpleMessage("Wallet"),
     "withdrawEarnings": MessageLookupByLibrary.simpleMessage(
       "Withdraw Earnings",
