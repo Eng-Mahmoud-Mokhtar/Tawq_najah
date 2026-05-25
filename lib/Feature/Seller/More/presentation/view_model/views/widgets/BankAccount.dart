@@ -742,7 +742,7 @@ class _BankAccountPageState extends State<BankAccountPage> {
                     ],
                     maxLength: 19, // 14 digits + 4 spaces
                     textAlign: TextAlign.left,
-                    enabled: _isEditing,
+                    enabled: _isEditing || (!_isSaved),
                     style: TextStyle(
                       fontSize: screenWidth * 0.04,
                       color: KprimaryText,

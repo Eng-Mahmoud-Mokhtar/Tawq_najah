@@ -12,6 +12,14 @@ import '../../../../../../Core/utiles/Images.dart';
 import '../../../../../Auth/presentation/login.dart';
 import '../SellerCompleteRegisterCubit.dart';
 
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:tawqalnajah/core/utiles/colors.dart';
+import 'package:tawqalnajah/generated/l10n.dart';
+import '../../../../../../Core/Widgets/alreadyHaveAccount.dart';
+import '../../../../../../Core/utiles/Images.dart';
+import '../../../../../Buyer/SignUpBuyer/presentation/view_model/views/widgets/phone_field.dart';
+import 'SellerCompleteSignUp.dart';
 
 class SellerCompleteSignUp extends StatefulWidget {
   final Map<String, dynamic> basicInfo;
@@ -358,17 +366,64 @@ class _SellerCompleteSignUpState extends State<SellerCompleteSignUp> {
 
       if (state.shouldShowFinalDialog == true && (state.errors.isNotEmpty || state.serverError != null)) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          String errorMessage = state.serverError ?? '';
+          // بناء رسالة الخطأ المفصلة
+          String errorMessage = '';
+
+          // إضافة خطأ السيرفر إذا وجد
+          if (state.serverError != null && state.serverError!.isNotEmpty) {
+            errorMessage = state.serverError!;
+          }
+
+          // إضافة أخطاء الحقول إذا وجدت
           if (state.errors.isNotEmpty) {
-            errorMessage = state.errors.values.join('\n');
+            if (errorMessage.isNotEmpty) errorMessage += '\n\n';
+
+            // ترجمة أسماء الحقول لعرضها بشكل مفهوم للمستخدم
+            final s = S.of(context);
+            final Map<String, String> fieldNames = {
+              'name': s.FullName,
+              'email': s.email,
+              'password': s.password,
+              'phone': s.phoneNumber,
+              'country': s.Country,
+              'city': s.City,
+              'location': s.location,
+              'activity_type': s.activityType,
+              'count_branches': s.branchesCount,
+              'area': s.totalArea,
+              'period': s.contractDuration,
+              'commercial_register': s.uploadDocs,
+            };
+
+            // عرض أخطاء الحقل بشكل منظم
+            final errorList = state.errors.entries.map((entry) {
+              final fieldKey = entry.key;
+              final fieldError = entry.value;
+              final fieldName = fieldNames[fieldKey] ?? fieldKey;
+              return '• $fieldName: $fieldError';
+            }).join('\n');
+
+            errorMessage += s.error ?? 'Validation errors:\n';
+            errorMessage += errorList;
+
+            // تحديث أخطاء الحقول في الواجهة
             setState(() => _fieldErrors = Map.from(state.errors));
           }
-          if (errorMessage.isNotEmpty) _showErrorDialog(errorMessage);
+
+          // عرض الديالوج مع رسالة الخطأ المفصلة
+          if (errorMessage.isNotEmpty) {
+            _showErrorDialog(errorMessage);
+          } else {
+            // رسالة افتراضية إذا لم يتم العثور على أي خطأ محدد
+            _showErrorDialog(S.of(context).error);
+          }
         });
       }
     });
     _cubit!.registerSeller(completeData, context, commercialRegisterFilePath: _commercialRegisterFilePath, commercialRegisterBytes: _commercialRegisterBytes, commercialRegisterName: _commercialRegisterFileName);
   }
+
+  // ==================== الدوال المحسنة لعرض الديالوجات ====================
 
   void _showSuccessDialog() {
     final s = S.of(context);
@@ -380,7 +435,11 @@ class _SellerCompleteSignUpState extends State<SellerCompleteSignUp> {
           backgroundColor: Colors.white,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Column(
-            children: [const Icon(Icons.check_circle, color: Colors.green, size: 50), const SizedBox(height: 10), Text(s.successTitle, style: const TextStyle(fontWeight: FontWeight.bold))],
+            children: [
+              const Icon(Icons.check_circle, color: Colors.green, size: 50),
+              const SizedBox(height: 10),
+              Text(s.successTitle, style: const TextStyle(fontWeight: FontWeight.bold)),
+            ],
           ),
           content: Text(s.registrationSuccess),
           actions: [
@@ -411,9 +470,37 @@ class _SellerCompleteSignUpState extends State<SellerCompleteSignUp> {
           backgroundColor: Colors.white,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           title: Column(
-            children: [const Icon(Icons.error, color: Colors.red, size: 50), const SizedBox(height: 10), Text(s.failedTitle, style: const TextStyle(fontWeight: FontWeight.bold))],
+            children: [
+              const Icon(Icons.error, color: Colors.red, size: 50),
+              const SizedBox(height: 10),
+              Text(s.failedTitle, style: const TextStyle(fontWeight: FontWeight.bold)),
+            ],
           ),
-          content: Text(message, textAlign: TextAlign.center),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  s.failedTitle,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.red,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  message,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: Colors.black87,
+                    height: 1.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
           actions: [
             SizedBox(
               width: double.infinity,

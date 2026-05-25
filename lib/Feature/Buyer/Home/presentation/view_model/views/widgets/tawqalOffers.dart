@@ -6,7 +6,6 @@ import '../../../../../Product/Data/Models/ProductModel.dart';
 import '../../../../../Product/presentation/view_model/views/TawqalOffersPage.dart';
 import '../../../../../../../generated/l10n.dart';
 import 'HomeAdCard.dart';
-import 'ImageHome.dart';
 
 class TawqalOffersSection extends StatelessWidget {
   final double screenWidth;
@@ -224,28 +223,9 @@ class TawqalOffersSection extends StatelessWidget {
       itemBuilder: (_, index) {
         final product = tawqalProducts[index];
 
-        // معالجة الصور مرة واحدة
-        final processedImages = ImageHome.processImageList(product.images);
-        // إنشاء منتج محدث بالصور المعالجة
-        final updatedProduct = ProductModel(
-          id: product.id,
-          name: product.name,
-          code: product.code,
-          price: product.price,
-          priceAfterDiscount: product.priceAfterDiscount,
-          discount: product.discount,
-          description: product.description,
-          categoryName: product.categoryName,
-          categoryId: product.categoryId,
-          isDelivered: product.isDelivered,
-          isInstallment: product.isInstallment,
-          status: product.status,
-          totalRate: product.totalRate,
-          avgRate: product.avgRate,
-          images: processedImages,
-          isFavorite: product.isFavorite,
-          currencyType: product.currencyType,
-        );
+        // ✅ إزالة المعالجة المزدوجة للصور - دع HomeAdCard يتعامل معها
+        // لا نقوم بمعالجة الصور هنا لأن HomeAdCard لديه دوال معالجة خاصة به
+        // نمرر المنتج كما هو (بنفس بيانات الصور الأصلية)
 
         return Padding(
           padding: EdgeInsetsDirectional.only(
@@ -255,21 +235,20 @@ class TawqalOffersSection extends StatelessWidget {
             width: cardWidth,
             height: cardHeight,
             child: HomeAdCard(
-              key: ValueKey('tawqal_${product.id}_${product.images.hashCode}'),
-              product: updatedProduct, // تمرير ProductModel مباشرة
+              key: ValueKey('tawqal_${product.id}'),
+              product: product, // ✅ تمرير المنتج مباشرة دون معالجة مسبقة
               onTap: () {
                 Navigator.push(
                   context,
                   MaterialPageRoute(
                     builder: (_) => ProductDetails(
                       productId: product.id,
-                      initialProductData: product.toMap(), // للتوافق مع الصفحة الحالية
+                      initialProductData: product.toMap(),
                     ),
                   ),
                 );
               },
               onFavoriteChanged: (isFavorite) {
-                // يمكن إضافة منطق تحديث المفضلة هنا إذا لزم الأمر
                 print('Tawqal product ${product.id} favorite changed to $isFavorite');
               },
             ),

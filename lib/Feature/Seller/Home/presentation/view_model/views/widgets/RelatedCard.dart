@@ -1,9 +1,10 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
+import '../../../../../../../Core/Services/api_constants.dart';
 import '../../../../../../../Core/Widgets/buildImageError.dart';
+import '../../../../../../../Core/utiles/Colors.dart';
 import '../../../../../../../generated/l10n.dart';
-import '../../../../../../Buyer/Home/presentation/view_model/views/widgets/ImageHome.dart';
 
 class RelatedCard extends StatelessWidget {
   final Map<String, dynamic> ad;
@@ -15,11 +16,97 @@ class RelatedCard extends StatelessWidget {
     required this.onTap,
   });
 
+  // ==================== دوال معالجة الصور (المضافة لحل المشكلة) ====================
+
+  /// استخراج رابط الصورة من أي صيغة كانت (نص أو Map أو List)
+  String? _extractImageUrl(dynamic imageData) {
+    if (imageData == null) return null;
+
+    // الحالة 1: String مباشر
+    if (imageData is String) {
+      final trimmed = imageData.trim();
+      if (trimmed.isEmpty) return null;
+
+      // إذا كان النص على شكل {id: 296, url: https://...}
+      if (trimmed.startsWith('{') && trimmed.contains('url:')) {
+        final regex = RegExp(r'url:\s*([^}\s]+)');
+        final match = regex.firstMatch(trimmed);
+        if (match != null) {
+          final extractedUrl = match.group(1);
+          if (extractedUrl != null && extractedUrl.isNotEmpty) {
+            return extractedUrl;
+          }
+        }
+      }
+
+      // إذا كان الرابط مباشراً
+      return trimmed;
+    }
+
+    // الحالة 2: Map حقيقي
+    if (imageData is Map) {
+      if (imageData.containsKey('url')) {
+        final url = imageData['url'];
+        if (url is String && url.isNotEmpty) return url;
+      }
+      if (imageData.containsKey('image')) {
+        final image = imageData['image'];
+        if (image is String && image.isNotEmpty) return image;
+      }
+      if (imageData.containsKey('path')) {
+        final path = imageData['path'];
+        if (path is String && path.isNotEmpty) return path;
+      }
+    }
+
+    // الحالة 3: List
+    if (imageData is List && imageData.isNotEmpty) {
+      return _extractImageUrl(imageData.first);
+    }
+
+    return null;
+  }
+
+  /// بناء رابط الصورة الكامل
+  String _buildFullImageUrl(String path) {
+    String cleanPath = path.trim();
+
+    // إذا كان الرابط كاملاً
+    if (cleanPath.startsWith('http://') || cleanPath.startsWith('https://')) {
+      return cleanPath;
+    }
+
+    // الحصول على baseUrl
+    String baseUrl = ApiConstants.baseUrl;
+    while (baseUrl.endsWith('/')) {
+      baseUrl = baseUrl.substring(0, baseUrl.length - 1);
+    }
+
+    while (cleanPath.startsWith('/')) {
+      cleanPath = cleanPath.substring(1);
+    }
+
+    return '$baseUrl/$cleanPath';
+  }
+
+  /// الحصول على رابط الصورة الأولى من بيانات المنتج
+  String? _getFirstImageUrl() {
+    final imagesData = ad['images'] ?? ad['image'] ?? ad['main_image'];
+    final extractedUrl = _extractImageUrl(imagesData);
+    if (extractedUrl != null && extractedUrl.isNotEmpty) {
+      return _buildFullImageUrl(extractedUrl);
+    }
+    return null;
+  }
+  // ==================== نهاية دوال معالجة الصور ====================
+
   @override
   Widget build(BuildContext context) {
     final screenHeight = MediaQuery.of(context).size.height;
     final cardHeight = screenHeight * 0.3;
     final cardWidth = cardHeight * 0.65;
+
+    // ==================== معالجة العملة ====================
     final String currency;
     if (ad['currency_type'] != null &&
         ad['currency_type'].toString().isNotEmpty) {
@@ -27,18 +114,46 @@ class RelatedCard extends StatelessWidget {
     } else if (ad['currency'] != null &&
         ad['currency'].toString().isNotEmpty) {
       currency = ad['currency'].toString();
+    } else if (ad['currencyType'] != null &&
+        ad['currencyType'].toString().isNotEmpty) {
+      currency = ad['currencyType'].toString();
     } else {
       currency = S.of(context).SYP;
     }
-    final priceAfterDiscount =
-    ad['priceAfterDiscount']?.toDouble();
-    final price =
-    ad['price'] != null ? ad['price'].toDouble() : 0.0;
 
-    final finalPrice =
-    priceAfterDiscount != null && priceAfterDiscount > 0
-        ? priceAfterDiscount
-        : price;
+    // ==================== معالجة الأسعار ====================
+    double getSafePrice(dynamic priceValue) {
+      if (priceValue == null) return 0;
+      if (priceValue is num) return priceValue.toDouble();
+      if (priceValue is String) return double.tryParse(priceValue) ?? 0;
+      return 0;
+    }
+
+    final priceAfterDiscount = getSafePrice(ad['priceAfterDiscount']);
+    final originalPrice = getSafePrice(ad['price']);
+    final discount = getSafePrice(ad['discount']);
+
+    double finalPrice = priceAfterDiscount;
+    if (finalPrice == 0 && discount > 0 && originalPrice > 0) {
+      finalPrice = originalPrice - (originalPrice * discount / 100);
+    }
+    if (finalPrice == 0) {
+      finalPrice = originalPrice;
+    }
+
+    final hasValidDiscount = discount > 0 && originalPrice > finalPrice;
+
+    // تنسيق الأسعار
+    String formatPrice(double price) {
+      if (price == price.toInt()) {
+        return price.toInt().toString();
+      }
+      return price.toStringAsFixed(2);
+    }
+
+    final formattedPrice = formatPrice(finalPrice);
+    final formattedOriginalPrice = formatPrice(originalPrice);
+    final formattedDiscount = formatPrice(discount);
 
     return GestureDetector(
       onTap: onTap,
@@ -111,18 +226,53 @@ class RelatedCard extends StatelessWidget {
                       ),
                     ),
                     SizedBox(height: cardHeight * 0.015),
-                    Container(
+                    // ==================== عرض السعر مع الخصم ====================
+                    SizedBox(
                       width: double.infinity,
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        "${finalPrice.toStringAsFixed(2)} $currency",
-                        style: TextStyle(
-                          fontSize: cardHeight * 0.05,
-                          fontWeight: FontWeight.bold,
-                          color: const Color(0xffFF580E),
+                      child: Directionality(
+                        textDirection: TextDirection.rtl,
+                        child: hasValidDiscount
+                            ? Row(
+                          mainAxisAlignment: MainAxisAlignment.start,
+                          children: [
+                            Text(
+                              "$formattedPrice $currency",
+                              style: TextStyle(
+                                fontSize: cardHeight * 0.05,
+                                fontWeight: FontWeight.bold,
+                                color: const Color(0xffFF580E),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              formattedOriginalPrice,
+                              style: TextStyle(
+                                fontSize: cardHeight * 0.04,
+                                color: Colors.grey,
+                                decoration: TextDecoration.lineThrough,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              "$formattedDiscount%",
+                              style: TextStyle(
+                                fontSize: cardHeight * 0.04,
+                                color: KprimaryColor,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        )
+                            : Text(
+                          "$formattedPrice $currency",
+                          style: TextStyle(
+                            fontSize: cardHeight * 0.05,
+                            fontWeight: FontWeight.bold,
+                            color: const Color(0xffFF580E),
+                          ),
                         ),
                       ),
-                    ),
+                    )
                   ],
                 ),
               ),
@@ -138,21 +288,19 @@ class RelatedCard extends StatelessWidget {
       double cardHeight,
       BuildContext context,
       ) {
-    final imageUrl =
-    (ad['images'] is List && ad['images'].isNotEmpty)
-        ? ad['images'][0]
-        : null;
+    final imageUrl = _getFirstImageUrl();
 
-    if (imageUrl == null || imageUrl.toString().isEmpty) {
+    if (imageUrl == null || imageUrl.isEmpty) {
       return buildImageErrorPlaceholder(
           context, cardWidth, cardHeight);
     }
 
     return CachedNetworkImage(
-      imageUrl: ImageHome.getValidImageUrl(imageUrl),
+      imageUrl: imageUrl,
       fit: BoxFit.cover,
       width: double.infinity,
       height: double.infinity,
+      cacheKey: 'related_card_${ad['id']}_${imageUrl.hashCode}',
       placeholder: (context, url) => Shimmer.fromColors(
         baseColor: Colors.grey[300]!,
         highlightColor: Colors.grey[100]!,

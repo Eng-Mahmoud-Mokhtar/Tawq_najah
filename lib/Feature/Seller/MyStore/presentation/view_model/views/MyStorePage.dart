@@ -124,6 +124,11 @@ class _MyStoreState extends State<MyStore> with RouteAware {
 
           final ads = adsJson.map((e) => e as Map<String, dynamic>).toList();
 
+          // ✅ طباعة حالة الإعلانات لمعرفة الفرق
+          for (var ad in ads) {
+            print('Ad ID: ${ad['id']}, Name: ${ad['name']}, Status: ${ad['status']}');
+          }
+
           setState(() {
             _displayedAds = ads;
             _isLoading = false;

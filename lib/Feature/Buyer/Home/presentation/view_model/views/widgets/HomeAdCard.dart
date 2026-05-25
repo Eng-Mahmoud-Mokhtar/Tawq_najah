@@ -6,9 +6,9 @@ import 'package:shimmer/shimmer.dart';
 import 'package:tawqalnajah/Feature/Buyer/Product/presentation/view_model/cart_cubit.dart';
 import 'package:tawqalnajah/Feature/Buyer/Product/presentation/view_model/favorite_cubit.dart';
 import 'package:tawqalnajah/generated/l10n.dart';
+import '../../../../../../../Core/Services/api_constants.dart';
 import '../../../../../../../Core/Widgets/buildImageError.dart';
 import '../../../../../Product/Data/Models/ProductModel.dart';
-import 'ImageHome.dart';
 
 class HomeAdCard extends StatefulWidget {
   final ProductModel product;
@@ -32,7 +32,7 @@ class _HomeAdCardState extends State<HomeAdCard> {
   late double _cardHeight;
   late double _cardWidth;
 
-  // دوال مساعدة لمعالجة الأسعار
+  // ==================== دوال مساعدة لمعالجة الأسعار ====================
   double _getSafePrice(dynamic priceValue) {
     if (priceValue == null) return 0;
     if (priceValue is num) return priceValue.toDouble();
@@ -57,12 +57,10 @@ class _HomeAdCardState extends State<HomeAdCard> {
   }
 
   double _getProductPriceAfterDiscount() {
-    // استخدام السعر بعد الخصم من الموديل إذا كان موجوداً
     final priceAfterDiscount = _getSafePrice(widget.product.priceAfterDiscount);
     if (priceAfterDiscount > 0) {
       return priceAfterDiscount;
     }
-    // حساب السعر بعد الخصم إذا لم يكن موجوداً
     final originalPrice = _getProductOriginalPrice();
     final discount = _getProductDiscount();
     if (discount > 0 && originalPrice > 0) {
@@ -76,6 +74,87 @@ class _HomeAdCardState extends State<HomeAdCard> {
     final originalPrice = _getProductOriginalPrice();
     final priceAfterDiscount = _getProductPriceAfterDiscount();
     return discount > 0 && originalPrice > priceAfterDiscount;
+  }
+
+  // ==================== دوال معالجة الصور (المضافة لحل المشكلة) ====================
+
+  /// استخراج رابط الصورة من أي صيغة كانت (نص أو Map أو List)
+  String? _extractImageUrl(dynamic imageData) {
+    if (imageData == null) return null;
+
+    // الحالة 1: String مباشر
+    if (imageData is String) {
+      final trimmed = imageData.trim();
+      if (trimmed.isEmpty) return null;
+
+      // إذا كان النص على شكل {id: 296, url: https://...}
+      if (trimmed.startsWith('{') && trimmed.contains('url:')) {
+        final regex = RegExp(r'url:\s*([^}\s]+)');
+        final match = regex.firstMatch(trimmed);
+        if (match != null) {
+          final extractedUrl = match.group(1);
+          if (extractedUrl != null && extractedUrl.isNotEmpty) {
+            return extractedUrl;
+          }
+        }
+      }
+
+      // إذا كان الرابط مباشراً
+      return trimmed;
+    }
+
+    // الحالة 2: Map حقيقي
+    if (imageData is Map) {
+      if (imageData.containsKey('url')) {
+        final url = imageData['url'];
+        if (url is String && url.isNotEmpty) return url;
+      }
+      if (imageData.containsKey('image')) {
+        final image = imageData['image'];
+        if (image is String && image.isNotEmpty) return image;
+      }
+    }
+
+    // الحالة 3: List
+    if (imageData is List && imageData.isNotEmpty) {
+      return _extractImageUrl(imageData.first);
+    }
+
+    return null;
+  }
+
+  /// بناء رابط الصورة الكامل
+  String _buildFullImageUrl(String path) {
+    String cleanPath = path.trim();
+
+    // إذا كان الرابط كاملاً
+    if (cleanPath.startsWith('http://') || cleanPath.startsWith('https://')) {
+      return cleanPath;
+    }
+
+    // الحصول على baseUrl
+    String baseUrl = ApiConstants.baseUrl;
+    while (baseUrl.endsWith('/')) {
+      baseUrl = baseUrl.substring(0, baseUrl.length - 1);
+    }
+
+    while (cleanPath.startsWith('/')) {
+      cleanPath = cleanPath.substring(1);
+    }
+
+    return '$baseUrl/$cleanPath';
+  }
+
+  /// الحصول على رابط الصورة من المنتج
+  String? _getProductImageUrl() {
+    if (widget.product.images != null && widget.product.images!.isNotEmpty) {
+      final firstImage = widget.product.images!.first;
+      final extractedUrl = _extractImageUrl(firstImage);
+      if (extractedUrl != null && extractedUrl.isNotEmpty) {
+        return _buildFullImageUrl(extractedUrl);
+      }
+    }
+    return null;
   }
 
   @override
@@ -146,7 +225,6 @@ class _HomeAdCardState extends State<HomeAdCard> {
     _cardWidth = _cardHeight * 0.65;
     final isOutOfStock = widget.product.status == "out of stock";
 
-    // استخدام الدوال الآمنة لعرض الأسعار
     final originalPrice = _getProductOriginalPrice();
     final discount = _getProductDiscount();
     final priceAfterDiscount = _getProductPriceAfterDiscount();
@@ -224,7 +302,6 @@ class _HomeAdCardState extends State<HomeAdCard> {
                             ),
                           ),
                           SizedBox(height: _cardHeight * 0.01),
-                          // عرض السعر مع الخصم مثل تصميم الاقتراحات
                           Row(
                             mainAxisAlignment: MainAxisAlignment.start,
                             children: [
@@ -329,15 +406,16 @@ class _HomeAdCardState extends State<HomeAdCard> {
   }
 
   Widget _buildImageSection() {
-    final String? imageUrl =
-    widget.product.images.isNotEmpty ? widget.product.images[0] : null;
+    final imageUrl = _getProductImageUrl();
+
     if (imageUrl == null || imageUrl.isEmpty) {
       return buildImageErrorPlaceholder(context, _cardWidth, _cardHeight);
     }
+
     return Stack(
       children: [
         CachedNetworkImage(
-          imageUrl: ImageHome.getValidImageUrl(imageUrl),
+          imageUrl: imageUrl,
           fit: BoxFit.cover,
           width: double.infinity,
           height: double.infinity,

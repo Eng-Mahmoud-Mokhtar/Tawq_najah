@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../../../../Core/Services/api_constants.dart';
 import '../../../../../../Core/Widgets/AppBar.dart';
 import '../../../../../../Core/utiles/Colors.dart';
 import '../../../../../../generated/l10n.dart';
@@ -39,6 +40,114 @@ class _RelatedDetailsState extends State<RelatedDetails> {
   final ProductDetailsRepository _repository = ProductDetailsRepository();
   final RatingRepository _ratingRepository = RatingRepository();
   final FlutterSecureStorage _storage = const FlutterSecureStorage();
+
+  // ==================== دوال معالجة الصور (المضافة لحل المشكلة) ====================
+
+  /// استخراج رابط الصورة من أي صيغة كانت (نص أو Map أو List)
+  String? _extractImageUrl(dynamic imageData) {
+    if (imageData == null) return null;
+
+    // الحالة 1: String مباشر
+    if (imageData is String) {
+      final trimmed = imageData.trim();
+      if (trimmed.isEmpty) return null;
+
+      // إذا كان النص على شكل {id: 296, url: https://...}
+      if (trimmed.startsWith('{') && trimmed.contains('url:')) {
+        final regex = RegExp(r'url:\s*([^}\s]+)');
+        final match = regex.firstMatch(trimmed);
+        if (match != null) {
+          final extractedUrl = match.group(1);
+          if (extractedUrl != null && extractedUrl.isNotEmpty) {
+            return extractedUrl;
+          }
+        }
+      }
+
+      // إذا كان الرابط مباشراً
+      return trimmed;
+    }
+
+    // الحالة 2: Map حقيقي
+    if (imageData is Map) {
+      if (imageData.containsKey('url')) {
+        final url = imageData['url'];
+        if (url is String && url.isNotEmpty) return url;
+      }
+      if (imageData.containsKey('image')) {
+        final image = imageData['image'];
+        if (image is String && image.isNotEmpty) return image;
+      }
+      if (imageData.containsKey('path')) {
+        final path = imageData['path'];
+        if (path is String && path.isNotEmpty) return path;
+      }
+    }
+
+    // الحالة 3: List
+    if (imageData is List && imageData.isNotEmpty) {
+      return _extractImageUrl(imageData.first);
+    }
+
+    return null;
+  }
+
+  /// بناء رابط الصورة الكامل
+  String _buildFullImageUrl(String path) {
+    String cleanPath = path.trim();
+
+    // إذا كان الرابط كاملاً
+    if (cleanPath.startsWith('http://') || cleanPath.startsWith('https://')) {
+      return cleanPath;
+    }
+
+    // الحصول على baseUrl
+    String baseUrl = ApiConstants.baseUrl;
+    while (baseUrl.endsWith('/')) {
+      baseUrl = baseUrl.substring(0, baseUrl.length - 1);
+    }
+
+    while (cleanPath.startsWith('/')) {
+      cleanPath = cleanPath.substring(1);
+    }
+
+    return '$baseUrl/$cleanPath';
+  }
+
+  /// الحصول على قائمة روابط الصور المعالجة
+  List<String> _getProcessedImages(dynamic imagesData) {
+    List<String> result = [];
+
+    if (imagesData == null) return result;
+
+    if (imagesData is List) {
+      for (var item in imagesData) {
+        final url = _extractImageUrl(item);
+        if (url != null && url.isNotEmpty) {
+          result.add(_buildFullImageUrl(url));
+        }
+      }
+    } else if (imagesData is String) {
+      final url = _extractImageUrl(imagesData);
+      if (url != null && url.isNotEmpty) {
+        result.add(_buildFullImageUrl(url));
+      }
+    }
+
+    return result;
+  }
+
+  /// الحصول على صورة البائع المعالجة
+  String? _getSellerImage() {
+    final raw = _sellerData['image'];
+    if (raw == null) return null;
+    final url = _extractImageUrl(raw);
+    if (url != null && url.isNotEmpty) {
+      return _buildFullImageUrl(url);
+    }
+    return null;
+  }
+  // ==================== نهاية دوال معالجة الصور ====================
 
   @override
   void initState() {
@@ -95,17 +204,8 @@ class _RelatedDetailsState extends State<RelatedDetails> {
   }
 
   List<String> _getProductImages() {
-    final raw = _productData['images'] ?? _productData['image'] ?? [];
-    if (raw is List) {
-      return raw
-          .map((e) => e.toString())
-          .where((e) => e.trim().isNotEmpty)
-          .toList();
-    }
-    if (raw is String && raw.trim().isNotEmpty) {
-      return [raw.trim()];
-    }
-    return <String>[];
+    final raw = _productData['images'] ?? _productData['image'];
+    return _getProcessedImages(raw);
   }
 
   Future<void> _submitRating(int rating) async {
@@ -141,19 +241,16 @@ class _RelatedDetailsState extends State<RelatedDetails> {
     try {
       String link = rawLink.trim();
 
-      // www -> https
       if (link.startsWith('www.')) {
         link = 'https://$link';
       }
 
-      // واتساب
       if (link.contains('whatsapp') || link.contains('wa.me')) {
         if (!link.startsWith('https://')) {
           link = 'https://$link';
         }
       }
 
-      // هاتف
       if (RegExp(r'^\+?[\d\s\-]+$').hasMatch(link)) {
         if (!link.startsWith('tel:')) {
           link = 'tel:$link';
@@ -307,7 +404,6 @@ class _RelatedDetailsState extends State<RelatedDetails> {
       result.add(_SocialLinkMeta(norm, meta.assetPath, bg: meta.bg));
     }
 
-    // مفاتيح صريحة
     final w = _sellerData['linkWhatsapp'];
     if (w != null && w.toString().trim().isNotEmpty) {
       final phone = w.toString().trim();
@@ -329,7 +425,6 @@ class _RelatedDetailsState extends State<RelatedDetails> {
       addMeta(_toMetaIfSnapchat(s.toString()));
     }
 
-    // في حال جاءتنا لستة عامة (لن نأخذ إلا الأنواع الأربعة)
     final dynamic linksList =
         _sellerData['links'] ?? _sellerData['social'] ?? _sellerData['social_links'];
     if (linksList is List) {
@@ -357,8 +452,8 @@ class _RelatedDetailsState extends State<RelatedDetails> {
 
   Widget _buildSellerInfo(double screenWidth, double screenHeight) {
     final bool hasSeller = _sellerData.isNotEmpty;
+    final sellerImageUrl = _getSellerImage();
 
-    // سنعرض فقط (واتساب - فيسبوك - إنستجرام - سناب)
     final socialLinks = hasSeller ? _collectOnlyFourSocialLinks() : const <_SocialLinkMeta>[];
 
     return Container(
@@ -412,9 +507,8 @@ class _RelatedDetailsState extends State<RelatedDetails> {
                 CircleAvatar(
                   radius: screenWidth * 0.07,
                   backgroundColor: Colors.grey.shade300,
-                  backgroundImage: (_sellerData['image'] != null &&
-                      _sellerData['image'].toString().isNotEmpty)
-                      ? NetworkImage(_sellerData['image'])
+                  backgroundImage: (sellerImageUrl != null && sellerImageUrl.isNotEmpty)
+                      ? NetworkImage(sellerImageUrl)
                       : const AssetImage('Assets/fallback_image.png') as ImageProvider,
                 ),
                 SizedBox(width: screenWidth * 0.03),
@@ -535,21 +629,12 @@ class _RelatedDetailsState extends State<RelatedDetails> {
             itemBuilder: (context, index) {
               final product = _relatedProducts[index];
               final productId = product['id'];
-              final images = (() {
-                final raw = product['images'] ?? product['image'] ?? [];
-                if (raw is List) {
-                  return raw
-                      .map((e) => e.toString())
-                      .where((e) => e.trim().isNotEmpty)
-                      .toList();
-                }
-                if (raw is String && raw.trim().isNotEmpty) {
-                  return [raw.trim()];
-                }
-                return <String>[];
-              })();
-              final price =
-                  product['priceAfterDiscount'] ?? product['price'] ?? 0;
+
+              // ✅ استخدام دوال معالجة الصور الجديدة
+              final images = _getProcessedImages(product['images'] ?? product['image']);
+              final firstImage = images.isNotEmpty ? images.first : null;
+
+              final price = product['priceAfterDiscount'] ?? product['price'] ?? 0;
               final currency = product['currency_type'] ?? 'ريال';
               final cardHeight = screenHeight * 0.35;
               final cardWidth = cardHeight * 0.65;
@@ -584,9 +669,9 @@ class _RelatedDetailsState extends State<RelatedDetails> {
                           borderRadius: BorderRadius.vertical(
                             top: Radius.circular(cardWidth * 0.05),
                           ),
-                          child: images.isNotEmpty
+                          child: (firstImage != null && firstImage.isNotEmpty)
                               ? Image.network(
-                            images.first,
+                            firstImage,
                             fit: BoxFit.cover,
                             width: double.infinity,
                             height: double.infinity,

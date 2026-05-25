@@ -785,9 +785,10 @@ class PaymentWebView extends StatefulWidget {
 
 class _PaymentWebViewState extends State<PaymentWebView> {
   InAppWebViewController? _webViewController;
+
   bool _isProcessingPayment = false;
-  bool _showWebView = true;
   bool _isPaymentCompleted = false;
+  bool _isDialogShowing = false;
 
   @override
   void dispose() {
@@ -795,146 +796,311 @@ class _PaymentWebViewState extends State<PaymentWebView> {
     super.dispose();
   }
 
-  void _handleSuccess() {
-    if (_isPaymentCompleted) return;
-    _isPaymentCompleted = true;
+  Future<void> _showCustomDialog({
+    required String message,
+    required bool isSuccess,
+    bool isPending = false,
+  }) async {
+    if (_isDialogShowing || !mounted) return;
 
-    if (mounted) {
-      Navigator.of(context).pop(
-      );
-    }
-  }
+    _isDialogShowing = true;
 
-  void _handleFailure() {
-    if (_isPaymentCompleted) return;
-    _isPaymentCompleted = true;
-    if (mounted) {
-      Navigator.of(context).pop();
-
-    }
-  }
-
-  void _showCancelPaymentDialog() {
-    if (_isPaymentCompleted) return;
-
-    showDialog(
+    await showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        backgroundColor: Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        title: Text(
-          S.of(context).confirm,
-          style: const TextStyle(
-            color: KprimaryText,
-            fontWeight: FontWeight.bold,
+      builder: (BuildContext context) {
+        return AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
           ),
-        ),
-        content: Text(
-          S.of(context).cancelPaymentConfirm,
-          style: const TextStyle(color: KprimaryText),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(
-              S.of(context).no,
-              style: const TextStyle(color: KprimaryText),
+          title: Column(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(30),
+                decoration: BoxDecoration(
+                  color: isSuccess
+                      ? Colors.green.withOpacity(0.1)
+                      : isPending
+                      ? Colors.orange.withOpacity(0.1)
+                      : Colors.red.withOpacity(0.1),
+                  shape: BoxShape.circle,
+                ),
+                child: Text(
+                  isSuccess
+                      ? '✓'
+                      : isPending
+                      ? '⏳'
+                      : '✗',
+                  style: TextStyle(
+                    fontSize: 40,
+                    color: isSuccess
+                        ? Colors.green
+                        : isPending
+                        ? Colors.orange
+                        : Colors.red,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                isSuccess
+                    ? S.of(context).successTitle
+                    : isPending
+                    ? S.of(context).pending
+                    : S.of(context).failedTitle,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                  color: isSuccess
+                      ? Colors.green
+                      : isPending
+                      ? Colors.orange
+                      : Colors.red,
+                ),
+              ),
+            ],
+          ),
+          content: Text(
+            message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: KprimaryText,
             ),
           ),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(context); // Close dialog
-              if (mounted) {
-                _handleFailure();
-              }
-            },
-            child: Text(
-              S.of(context).yes,
-              style: const TextStyle(color: Colors.red),
+          actions: [
+            SizedBox(
+              width: double.infinity,
+              child: TextButton(
+                onPressed: () {
+                  Navigator.of(context).pop();
+                },
+                child: Text(
+                  S.of(context).ok,
+                  style: const TextStyle(
+                    color: KprimaryColor,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
             ),
-          ),
-        ],
-      ),
+          ],
+        );
+      },
+    );
+
+    _isDialogShowing = false;
+
+    if (mounted) {
+      Navigator.of(context).pop(isSuccess);
+    }
+  }
+
+  Future<void> _handleSuccess() async {
+    if (_isPaymentCompleted) return;
+
+    _isPaymentCompleted = true;
+
+    await _showCustomDialog(
+      message: S.of(context).paymentSuccess,
+      isSuccess: true,
+    );
+  }
+
+  Future<void> _handleFailure() async {
+    if (_isPaymentCompleted) return;
+
+    _isPaymentCompleted = true;
+
+    await _showCustomDialog(
+      message: S.of(context).paymentFailed,
+      isSuccess: false,
+    );
+  }
+
+  Future<void> _handlePending() async {
+    if (_isPaymentCompleted) return;
+
+    _isPaymentCompleted = true;
+
+    await _showCustomDialog(
+      message: S.of(context).pending,
+      isSuccess: false,
+      isPending: true,
     );
   }
 
   Widget _buildInAppWebView() {
     if (widget.checkoutUrl.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(
+        child: CircularProgressIndicator(),
+      );
     }
 
     return InAppWebView(
-      initialUrlRequest: URLRequest(url: WebUri(widget.checkoutUrl)),
+      initialUrlRequest: URLRequest(
+        url: WebUri(widget.checkoutUrl),
+      ),
+
       initialOptions: InAppWebViewGroupOptions(
         crossPlatform: InAppWebViewOptions(
           javaScriptEnabled: true,
           useOnLoadResource: true,
+          clearCache: true,
         ),
         android: AndroidInAppWebViewOptions(
-          mixedContentMode: AndroidMixedContentMode.MIXED_CONTENT_ALWAYS_ALLOW,
+          mixedContentMode:
+          AndroidMixedContentMode.MIXED_CONTENT_ALWAYS_ALLOW,
         ),
       ),
-      onWebViewCreated: (controller) => _webViewController = controller,
-      onLoadStart: (controller, url) async {
-        setState(() => _isProcessingPayment = true);
+
+      onWebViewCreated: (controller) {
+        _webViewController = controller;
       },
+
+      onLoadStart: (controller, url) async {
+        if (mounted) {
+          setState(() {
+            _isProcessingPayment = true;
+          });
+        }
+
+        if (url != null && !_isPaymentCompleted) {
+          final currentUrl = url.toString();
+          await _checkPaymentStatus(currentUrl);
+        }
+      },
+
       onLoadStop: (controller, url) async {
         if (mounted) {
-          setState(() => _isProcessingPayment = false);
+          setState(() {
+            _isProcessingPayment = false;
+          });
+        }
+
+        if (url != null && !_isPaymentCompleted) {
+          final currentUrl = url.toString();
+          await _checkPaymentStatus(currentUrl);
         }
       },
-      shouldOverrideUrlLoading: (controller, navigationAction) async {
-        final url = navigationAction.request.url.toString();
-        final uri = Uri.parse(url);
-        final path = uri.path.toLowerCase();
 
-        bool isReturnUrl = path.contains('/payment-status') ||
-            path.contains('/confirmedorders') ||
-            path.contains('/paymentpage') ||
-            path.contains('/success') ||
-            path.contains('/fail') ||
-            path.contains('/cancel') ||
-            path.contains('/error') ||
-            url.contains('return') ||
-            url.contains('callback');
+      shouldOverrideUrlLoading:
+          (controller, navigationAction) async {
+        final currentUrl = navigationAction.request.url.toString();
 
-        if (isReturnUrl) {
-          final isSuccess = path.contains('/success') ||
-              uri.queryParameters['success'] == 'true' ||
-              uri.queryParameters['status'] == 'success' ||
-              uri.queryParameters['payment_status'] == 'completed' ||
-              url.contains('success=true') ||
-              url.contains('status=success');
+        final handled = await _checkPaymentStatus(currentUrl);
 
-          if (isSuccess) {
-            Future.delayed(const Duration(milliseconds: 500), () {
-              if (mounted) _handleSuccess();
-            });
-          } else {
-            _handleFailure();
-          }
+        if (handled) {
           return NavigationActionPolicy.CANCEL;
         }
+
         return NavigationActionPolicy.ALLOW;
       },
-      onLoadError: (controller, url, code, message) {
-        print('=== WebView Error === Code: $code, Message: $message');
-        setState(() => _isProcessingPayment = false);
-        _handleFailure();
+
+      onLoadError: (controller, url, code, message) async {
+        if (mounted) {
+          setState(() {
+            _isProcessingPayment = false;
+          });
+        }
+
+        // تجاهل الأخطاء الوهمية
+        if (code == -999 ||
+            message.toLowerCase().contains("cancelled")) {
+          return;
+        }
+
+        await _handleFailure();
       },
-      onReceivedHttpError: (controller, request, errorResponse) {
+
+      onReceivedHttpError:
+          (controller, request, errorResponse) async {
         final url = request.url.toString();
+
+        // تجاهل الروابط الثانوية
         if (url.contains('google-analytics') ||
             url.contains('doubleclick') ||
             url.contains('favicon.ico')) {
           return;
         }
 
-        setState(() => _isProcessingPayment = false);
-        _handleFailure();
+        if (mounted) {
+          setState(() {
+            _isProcessingPayment = false;
+          });
+        }
+
+        await _handleFailure();
       },
     );
+  }
+
+  Future<bool> _checkPaymentStatus(String url) async {
+    if (_isPaymentCompleted) return true;
+
+    final uri = Uri.tryParse(url);
+    if (uri == null) return false;
+
+    final path = uri.path.toLowerCase();
+    final query = uri.queryParameters;
+    final fullUrl = url.toLowerCase();
+
+    // ======================
+    // ✅ SUCCESS CHECK
+    // ======================
+    final isSuccess =
+        query['status'] == 'success' ||
+            query['success'] == 'true' ||
+            path.contains('success') ||
+            fullUrl.contains('approved') ||
+            fullUrl.contains('txn_response_code=approved');
+
+    // ======================
+    // ❌ FAILED CHECK
+    // ======================
+    final isFailed =
+        query['status'] == 'failed' ||
+            query['success'] == 'false' ||
+            path.contains('fail') ||
+            path.contains('error') ||
+            path.contains('cancel') ||
+            fullUrl.contains('declined');
+
+    // ======================
+    // ⏳ PENDING CHECK
+    // ======================
+    final isPending =
+        query['status'] == 'pending' ||
+            fullUrl.contains('pending');
+
+    // ======================
+    // 🔔 CALLBACK SUPPORT
+    // ======================
+    final isCallback =
+        path.contains('callback') ||
+            fullUrl.contains('callback');
+
+    // ======================
+    // ACTIONS
+    // ======================
+
+    if ((isSuccess || isCallback && query['status'] == 'success') &&
+        !_isPaymentCompleted) {
+      Future.microtask(() => _handleSuccess());
+      return true;
+    }
+
+    if (isPending && !_isPaymentCompleted) {
+      Future.microtask(() => _handlePending());
+      return true;
+    }
+
+    if (isFailed && !_isPaymentCompleted) {
+      Future.microtask(() => _handleFailure());
+      return true;
+    }
+
+    return false;
   }
 
   @override
@@ -943,14 +1109,17 @@ class _PaymentWebViewState extends State<PaymentWebView> {
 
     return WillPopScope(
       onWillPop: () async {
-        if (_showWebView && !_isPaymentCompleted) {
-          _showCancelPaymentDialog();
-          return false;
+        if (_isPaymentCompleted) {
+          return true;
         }
-        return true;
+
+        await _handleFailure();
+        return false;
       },
+
       child: Scaffold(
         appBar: AppBar(
+          backgroundColor: SecoundColor,
           title: Text(
             S.of(context).securePayment,
             style: TextStyle(
@@ -958,51 +1127,44 @@ class _PaymentWebViewState extends State<PaymentWebView> {
               fontWeight: FontWeight.bold,
             ),
           ),
-          backgroundColor: SecoundColor,
           leading: IconButton(
-            icon: Icon(Icons.arrow_back, size: screenWidth * 0.06),
-            onPressed: _showCancelPaymentDialog,
+            icon: Icon(
+              Icons.arrow_back,
+              size: screenWidth * 0.06,
+            ),
+            onPressed: () async {
+              await _handleFailure();
+            },
           ),
         ),
         body: Stack(
           children: [
-            if (_showWebView)
+            Container(
+              color: Colors.white,
+              child: _buildInAppWebView(),
+            ),
+            if (_isProcessingPayment)
               Container(
-                color: Colors.white,
-                child: Column(
-                  children: [
-                    Expanded(
-                      child: Stack(
-                        children: [
-                          _buildInAppWebView(),
-                          if (_isProcessingPayment)
-                            Container(
-                              color: Colors.black.withOpacity(0.3),
-                              child: Center(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    const CircularProgressIndicator(
-                                      valueColor: AlwaysStoppedAnimation<Color>(
-                                        KprimaryColor,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 16),
-                                    Text(
-                                      S.of(context).loadingPaymentPage,
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: screenWidth * 0.04,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                        ],
+                color: Colors.black.withOpacity(0.3),
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const CircularProgressIndicator(
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          KprimaryColor,
+                        ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 16),
+                      Text(
+                        S.of(context).loadingPaymentPage,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: screenWidth * 0.04,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
           ],

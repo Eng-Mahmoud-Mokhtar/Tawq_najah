@@ -202,14 +202,6 @@ class _ProfilePageState extends State<ProfilePage> {
       ),
       buildProfileOption(
         context,
-        label: S.of(context).bankAccount,
-        imagePath: 'Assets/credit-card.png',
-        screenWidth: screenWidth,
-        screenHeight: screenHeight,
-        page: const BankAccountPage(),
-      ),
-      buildProfileOption(
-        context,
         label: S.of(context).myAds,
         imagePath: 'Assets/icons8-ads-100.png',
         screenWidth: screenWidth,

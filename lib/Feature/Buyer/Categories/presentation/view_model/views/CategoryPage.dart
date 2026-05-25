@@ -12,7 +12,6 @@ import '../../../../../../Core/Widgets/AppBar.dart';
 import '../../../../../../Core/utiles/Colors.dart';
 import '../../../../../../generated/l10n.dart';
 import '../../../../Product/Data/Models/ProductModel.dart';
-import '../../../../Home/presentation/view_model/views/widgets/ImageHome.dart';
 import '../../../../Product/presentation/view_model/cart_cubit.dart';
 import '../../../../Product/presentation/view_model/favorite_cubit.dart';
 import '../../../../Product/presentation/view_model/views/ProductDetailsPage.dart';
@@ -65,7 +64,6 @@ class _CategoryPageState extends State<CategoryPage> {
   }
 
   String _formatPrice(double price) {
-    // تنسيق السعر لإزالة الأصفار غير الضرورية
     if (price == price.toInt()) {
       return price.toInt().toString();
     }
@@ -83,12 +81,10 @@ class _CategoryPageState extends State<CategoryPage> {
   }
 
   double _getProductPriceAfterDiscount(ProductModel product) {
-    // استخدام السعر بعد الخصم من الموديل إذا كان موجوداً
     final priceAfterDiscount = _getSafePrice(product.priceAfterDiscount);
     if (priceAfterDiscount > 0) {
       return priceAfterDiscount;
     }
-    // حساب السعر بعد الخصم إذا لم يكن موجوداً
     final originalPrice = _getProductOriginalPrice(product);
     final discount = _getProductDiscount(product);
     if (discount > 0 && originalPrice > 0) {
@@ -104,106 +100,176 @@ class _CategoryPageState extends State<CategoryPage> {
     return discount > 0 && originalPrice > priceAfterDiscount;
   }
 
-  // دالة للحصول على العملة (من المنتج أو SYP كقيمة افتراضية)
   String _getProductCurrency(ProductModel product) {
     final currency = _getSafeString(product.currencyType);
     return currency.isNotEmpty ? currency : S.of(context).SYP;
   }
-  // ==================== نهاية دوال معالجة الأسعار ====================
 
-  // دالة لطباعة الـ Request
-  void _logRequest(String method, String url, Map<String, dynamic>? queryParams, Map<String, String>? headers, dynamic body) {
-    print('\n╔══════════════════════════════════════════════════════════════╗');
-    print('║                      🌐 API REQUEST                           ║');
-    print('╠══════════════════════════════════════════════════════════════╣');
-    print('║ 📍 ENDPOINT: $method $url');
+  // ==================== دوال معالجة الصور (الحل النهائي) ====================
 
-    if (headers != null && headers.isNotEmpty) {
-      print('╠══════════════════════════════════════════════════════════════╣');
-      print('║ 📋 HEADERS:');
-      headers.forEach((key, value) {
-        if (key.toLowerCase() == 'authorization') {
-          String maskedToken = value.length > 30
-              ? '${value.substring(0, 20)}...${value.substring(value.length - 10)}'
-              : '***HIDDEN***';
-          print('║    $key: Bearer $maskedToken');
-        } else {
-          print('║    $key: $value');
+  /// استخراج رابط الصورة من أي صيغة كانت
+  String? _extractImageUrl(dynamic imageData) {
+    debugPrint(
+      '🔍 Extracting from: $imageData (type: ${imageData.runtimeType})',
+    );
+
+    if (imageData == null) return null;
+
+    // الحالة 1: String مباشر
+    if (imageData is String) {
+      final trimmed = imageData.trim();
+      if (trimmed.isEmpty) return null;
+
+      // محاولة استخراج الرابط من النص إذا كان على شكل {id: x, url: ...}
+      if (trimmed.startsWith('{') && trimmed.contains('url:')) {
+        // استخدام Regex لاستخراج الرابط
+        final regex = RegExp(r'url:\s*([^}\s]+)');
+        final match = regex.firstMatch(trimmed);
+        if (match != null) {
+          final extractedUrl = match.group(1);
+          if (extractedUrl != null && extractedUrl.isNotEmpty) {
+            debugPrint('✅ Extracted URL from text: $extractedUrl');
+            return extractedUrl;
+          }
         }
-      });
+      }
+
+      // إذا كان الرابط مباشراً
+      if (trimmed.startsWith('http')) {
+        debugPrint('✅ Using direct URL: $trimmed');
+        return trimmed;
+      }
+
+      return trimmed;
     }
 
-    if (queryParams != null && queryParams.isNotEmpty) {
-      print('╠══════════════════════════════════════════════════════════════╣');
-      print('║ 🔍 QUERY PARAMETERS:');
-      queryParams.forEach((key, value) {
-        print('║    $key: $value');
-      });
-    }
-
-    if (body != null) {
-      print('╠══════════════════════════════════════════════════════════════╣');
-      print('║ 📦 REQUEST BODY:');
-      print('║    ${_prettyPrintJson(body)}');
-    }
-
-    print('╚══════════════════════════════════════════════════════════════╝\n');
-  }
-
-  // دالة لطباعة الـ Response
-  void _logResponse(String method, String url, int? statusCode, dynamic data) {
-    print('\n╔══════════════════════════════════════════════════════════════╗');
-    print('║                      ✅ API RESPONSE                          ║');
-    print('╠══════════════════════════════════════════════════════════════╣');
-    print('║ 📍 ENDPOINT: $method $url');
-    print('║ 📊 STATUS CODE: $statusCode');
-
-    if (statusCode != null) {
-      if (statusCode >= 200 && statusCode < 300) {
-        print('║ 🟢 STATUS: SUCCESS');
-      } else if (statusCode >= 400 && statusCode < 500) {
-        print('║ 🟡 STATUS: CLIENT ERROR');
-      } else if (statusCode >= 500) {
-        print('║ 🔴 STATUS: SERVER ERROR');
+    // الحالة 2: Map حقيقي
+    if (imageData is Map) {
+      if (imageData.containsKey('url')) {
+        final url = imageData['url'];
+        if (url is String && url.isNotEmpty) {
+          debugPrint('✅ Extracted from map: $url');
+          return url;
+        }
       }
     }
 
-    print('╠══════════════════════════════════════════════════════════════╣');
-    print('║ 📦 RESPONSE BODY:');
-    print('║    ${_prettyPrintJson(data)}');
-    print('╚══════════════════════════════════════════════════════════════╝\n');
-  }
-
-  // دالة لطباعة الـ Error
-  void _logError(String method, String url, dynamic error, dynamic response) {
-    print('\n╔══════════════════════════════════════════════════════════════╗');
-    print('║                      ❌ API ERROR                            ║');
-    print('╠══════════════════════════════════════════════════════════════╣');
-    print('║ 📍 ENDPOINT: $method $url');
-    print('║ 💬 ERROR: $error');
-    if (response != null) {
-      print('╠══════════════════════════════════════════════════════════════╣');
-      print('║ 📦 ERROR RESPONSE:');
-      print('║    ${_prettyPrintJson(response)}');
+    // الحالة 3: List
+    if (imageData is List && imageData.isNotEmpty) {
+      return _extractImageUrl(imageData.first);
     }
-    print('╚══════════════════════════════════════════════════════════════╝\n');
+
+    return null;
   }
 
-  String _prettyPrintJson(dynamic data) {
-    try {
-      if (data is Map || data is List) {
-        String jsonString = const JsonEncoder.withIndent('  ').convert(data);
-        // لو الـ JSON طويل جداً، نختصره
-        if (jsonString.length > 1000) {
-          jsonString = jsonString.substring(0, 1000) + '... (truncated)';
-        }
-        return jsonString;
-      } else {
-        return data.toString();
+  /// بناء رابط الصورة الكامل
+  String _buildFullImageUrl(String path) {
+    String cleanPath = path.trim();
+
+    // إذا كان الرابط كاملاً
+    if (cleanPath.startsWith('http://') || cleanPath.startsWith('https://')) {
+      debugPrint('🌐 Using full URL: $cleanPath');
+      return cleanPath;
+    }
+
+    // الحصول على baseUrl وإزالة الـ / من النهاية
+    String baseUrl = ApiConstants.baseUrl;
+    while (baseUrl.endsWith('/')) {
+      baseUrl = baseUrl.substring(0, baseUrl.length - 1);
+    }
+
+    // إزالة الـ / من بداية المسار
+    while (cleanPath.startsWith('/')) {
+      cleanPath = cleanPath.substring(1);
+    }
+
+    final fullUrl = '$baseUrl/$cleanPath';
+    debugPrint('🏗️ Built URL: $fullUrl');
+    return fullUrl;
+  }
+
+  /// الحصول على رابط الصورة من المنتج
+  String? _getProductImageUrl(ProductModel product) {
+    debugPrint('\n📸 Product ${product.id} - Images: ${product.images}');
+
+    if (product.images != null && product.images!.isNotEmpty) {
+      final firstImage = product.images!.first;
+      final extractedUrl = _extractImageUrl(firstImage);
+
+      if (extractedUrl != null && extractedUrl.isNotEmpty) {
+        return _buildFullImageUrl(extractedUrl);
       }
-    } catch (e) {
-      return data.toString();
     }
+
+    debugPrint('❌ No valid image for product ${product.id}\n');
+    return null;
+  }
+
+  /// بناء واجهة الصورة
+  Widget _buildProductImage(
+    ProductModel product,
+    double cardWidth,
+    double cardHeight,
+  ) {
+    final imageUrl = _getProductImageUrl(product);
+
+    if (imageUrl == null || imageUrl.isEmpty) {
+      return _buildImagePlaceholder(cardWidth, cardHeight);
+    }
+
+    debugPrint('✅ FINAL URL: $imageUrl\n');
+
+    return CachedNetworkImage(
+      imageUrl: imageUrl,
+      fit: BoxFit.cover,
+      width: double.infinity,
+      height: double.infinity,
+      memCacheWidth: 500,
+      memCacheHeight: 500,
+      placeholder: (context, url) => Container(
+        color: Colors.grey[100],
+        child: Center(
+          child: SizedBox(
+            width: cardWidth * 0.1,
+            height: cardWidth * 0.1,
+            child: const CircularProgressIndicator(
+              color: Color(0xffFF580E),
+              strokeWidth: 2,
+            ),
+          ),
+        ),
+      ),
+      errorWidget: (context, url, error) {
+        debugPrint('❌ Load failed: $url');
+        return _buildImagePlaceholder(cardWidth, cardHeight);
+      },
+    );
+  }
+
+  /// Placeholder عند فشل التحميل
+  Widget _buildImagePlaceholder(double cardWidth, double cardHeight) {
+    return Container(
+      color: Colors.grey[100],
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            Icons.image_not_supported_outlined,
+            color: Colors.grey.shade400,
+            size: cardWidth * 0.15,
+          ),
+          SizedBox(height: cardHeight * 0.04),
+          Text(
+            'No Image',
+            style: TextStyle(
+              fontSize: cardWidth * 0.05,
+              color: Colors.grey.shade600,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -212,6 +278,10 @@ class _CategoryPageState extends State<CategoryPage> {
     fetchCategoryProducts();
     context.read<FavoriteCubit>().loadFavorites();
     _searchController.addListener(_onSearchChanged);
+
+    debugPrint('\n🔧 ========== INIT ==========');
+    debugPrint('🔧 Base URL: ${ApiConstants.baseUrl}');
+    debugPrint('🔧 =========================\n');
   }
 
   @override
@@ -229,9 +299,7 @@ class _CategoryPageState extends State<CategoryPage> {
 
   void _onSearchChanged() {
     final query = _searchController.text.trim();
-    if (query.isEmpty) {
-      return;
-    }
+    if (query.isEmpty) return;
 
     _searchDebounce?.cancel();
     _searchDebounce = Timer(const Duration(milliseconds: 500), () {
@@ -249,9 +317,8 @@ class _CategoryPageState extends State<CategoryPage> {
   void _resetSearch() {
     _searchDebounce?.cancel();
     if (!mounted) return;
-    setState(() {
-      _isSearchLoading = false;
-    });
+    _searchController.clear();
+    setState(() => _isSearchLoading = false);
     fetchCategoryProducts(
       minPrice: _currentMinPrice,
       maxPrice: _currentMaxPrice,
@@ -272,51 +339,43 @@ class _CategoryPageState extends State<CategoryPage> {
     try {
       if (!mounted) return;
 
-      if (searchQuery != null && searchQuery.isNotEmpty) {
-        setState(() {
+      setState(() {
+        if (searchQuery != null && searchQuery.isNotEmpty) {
           _isSearchLoading = true;
           _isLoading = false;
-          _hasError = false;
-          _errorMessage = '';
-        });
-      } else {
-        setState(() {
+        } else {
           _isLoading = true;
           _isSearchLoading = false;
-          _hasError = false;
-          _errorMessage = '';
-        });
-      }
+        }
+        _hasError = false;
+      });
 
       final token = await _storage.read(key: 'user_token');
       final headers = {
         'Accept': 'application/json',
         'Content-Type': 'application/json',
       };
-      if (token != null) headers['Authorization'] = 'Bearer $token';
+      if (token != null && token.isNotEmpty) {
+        headers['Authorization'] = 'Bearer $token';
+      }
 
-      try {
-        if (!_cancelToken.isCancelled) {
-          _cancelToken.cancel('cancelling previous');
-        }
-      } catch (_) {}
+      if (!_cancelToken.isCancelled) {
+        _cancelToken.cancel('cancelling previous');
+      }
       _cancelToken = CancelToken();
 
       final double effectiveMin = minPrice ?? _currentMinPrice;
       final double effectiveMax = maxPrice ?? _currentMaxPrice;
 
-      final Map<String, dynamic> queryParams = {'name': widget.apiName};
+      final Map<String, dynamic> queryParams = {
+        'name': widget.apiName,
+        'min_price': _safeInt(effectiveMin),
+        'max_price': _safeInt(effectiveMax),
+        if (searchQuery != null && searchQuery.isNotEmpty)
+          'search': searchQuery,
+      };
 
-      if (searchQuery != null && searchQuery.isNotEmpty) {
-        queryParams['search'] = searchQuery;
-      }
-
-      queryParams['min_price'] = _safeInt(effectiveMin);
-      queryParams['max_price'] = _safeInt(effectiveMax);
-
-      // 🟢 طباعة الـ REQUEST قبل ما نبعته
       final String fullUrl = '${ApiConstants.baseUrl}/user/products-byCategory';
-      _logRequest('GET', fullUrl, queryParams, headers, null);
 
       final response = await _dio.get(
         fullUrl,
@@ -324,9 +383,6 @@ class _CategoryPageState extends State<CategoryPage> {
         options: Options(headers: headers, validateStatus: (_) => true),
         cancelToken: _cancelToken,
       );
-
-      // 🟢 طباعة الـ RESPONSE
-      _logResponse('GET', fullUrl, response.statusCode, response.data);
 
       if (!mounted) return;
 
@@ -346,50 +402,35 @@ class _CategoryPageState extends State<CategoryPage> {
               .map((e) => ProductModel.fromJson(e as Map<String, dynamic>))
               .toList();
 
-          if (!mounted) return;
-
           setState(() {
             _filteredProducts = products;
             _isLoading = false;
             _isSearchLoading = false;
             _hasError = false;
-
-            _isFilterActive = (searchQuery != null && searchQuery.isNotEmpty) ||
+            _isFilterActive =
+                (searchQuery != null && searchQuery.isNotEmpty) ||
                 (_currentMinPrice > 0) ||
                 (_currentMaxPrice != kFilterMaxPrice);
             _currentMinPrice = effectiveMin;
             _currentMaxPrice = effectiveMax;
-
-            _filterCubit.updateFilters(
-              minPrice: _currentMinPrice,
-              maxPrice: _currentMaxPrice,
-            );
           });
         } catch (parseError) {
           debugPrint('Parsing error: $parseError');
-          if (!mounted) return;
           setState(() {
             _filteredProducts = [];
             _isLoading = false;
             _isSearchLoading = false;
             _hasError = true;
-            _errorMessage = '';
           });
         }
       } else {
-        debugPrint('Server error: ${response.statusCode} | ${response.data}');
-        if (!mounted) return;
         setState(() {
           _isLoading = false;
           _isSearchLoading = false;
           _hasError = true;
-          _errorMessage = '';
         });
       }
     } catch (e) {
-      // 🔴 طباعة الـ ERROR
-      _logError('GET', '${ApiConstants.baseUrl}/user/products-byCategory', e, null);
-
       if (e is DioException && e.type == DioExceptionType.cancel) return;
       debugPrint('Request error: $e');
       if (!mounted) return;
@@ -397,14 +438,15 @@ class _CategoryPageState extends State<CategoryPage> {
         _isLoading = false;
         _isSearchLoading = false;
         _hasError = true;
-        _errorMessage = '';
       });
     }
   }
 
   Future<void> _onRefresh() async {
     await fetchCategoryProducts(
-      searchQuery: _searchController.text.isNotEmpty ? _searchController.text : null,
+      searchQuery: _searchController.text.isNotEmpty
+          ? _searchController.text
+          : null,
       minPrice: _currentMinPrice,
       maxPrice: _currentMaxPrice,
     );
@@ -428,25 +470,22 @@ class _CategoryPageState extends State<CategoryPage> {
           minPrice: _currentMinPrice,
           maxPrice: _currentMaxPrice,
         ),
-        onApplyFilters: (filters) {
-          _handleFilterApply(filters);
-        },
+        onApplyFilters: (filters) => _handleFilterApply(filters),
       ),
     );
   }
 
   void _handleFilterApply(Map<String, dynamic> filters) {
     if (!mounted) return;
-
     setState(() {
       _currentMinPrice = (filters['minPrice'] as num?)?.toDouble() ?? 0;
-      _currentMaxPrice = (filters['maxPrice'] as num?)?.toDouble() ?? kFilterMaxPrice;
+      _currentMaxPrice =
+          (filters['maxPrice'] as num?)?.toDouble() ?? kFilterMaxPrice;
     });
-
-    final searchQuery = _searchController.text.isNotEmpty ? _searchController.text : null;
-
     fetchCategoryProducts(
-      searchQuery: searchQuery,
+      searchQuery: _searchController.text.isNotEmpty
+          ? _searchController.text
+          : null,
       minPrice: _currentMinPrice,
       maxPrice: _currentMaxPrice,
     );
@@ -471,7 +510,6 @@ class _CategoryPageState extends State<CategoryPage> {
   }
 
   Widget _buildShimmer(double screenWidth) {
-    final cardWidth = (screenWidth - 48) / 2;
     return GridView.builder(
       controller: _scrollController,
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
@@ -487,7 +525,7 @@ class _CategoryPageState extends State<CategoryPage> {
         child: Container(
           decoration: BoxDecoration(
             color: Colors.white,
-            borderRadius: BorderRadius.circular(cardWidth * 0.05),
+            borderRadius: BorderRadius.circular(16),
           ),
         ),
       ),
@@ -532,24 +570,22 @@ class _CategoryPageState extends State<CategoryPage> {
                         TextField(
                           controller: _searchController,
                           textDirection:
-                          Directionality.of(context) == TextDirection.rtl
+                              Directionality.of(context) == TextDirection.rtl
                               ? TextDirection.rtl
                               : TextDirection.ltr,
                           textAlign: TextAlign.start,
                           style: TextStyle(
                             fontSize: screenWidth * 0.03,
                             color: Colors.black87,
-                            fontWeight: FontWeight.bold,
                           ),
                           decoration: InputDecoration(
                             hintText: S.of(context).search,
                             hintTextDirection:
-                            Directionality.of(context) == TextDirection.rtl
+                                Directionality.of(context) == TextDirection.rtl
                                 ? TextDirection.rtl
                                 : TextDirection.ltr,
                             hintStyle: TextStyle(
                               fontSize: screenWidth * 0.03,
-                              fontWeight: FontWeight.bold,
                               color: Colors.grey.shade600,
                             ),
                             border: InputBorder.none,
@@ -623,30 +659,25 @@ class _CategoryPageState extends State<CategoryPage> {
     );
   }
 
-  // ==================== بناء بطاقة المنتج المحسنة ====================
+  // ==================== بناء بطاقة المنتج ====================
   Widget buildCard(
-      ProductModel product,
-      bool isFav,
-      bool isAdded,
-      double screenWidth,
-      ) {
+    ProductModel product,
+    bool isFav,
+    bool isAdded,
+    double screenWidth,
+  ) {
     final cardWidth = (screenWidth - 48) / 2;
     final cardHeight = cardWidth * 1.4;
-    final productMap = product.toMap()
-      ..['images'] = ImageHome.processImageList(product.images);
+    final productMap = product.toMap();
 
-    // استخدام الدوال الآمنة لعرض الأسعار
     final originalPrice = _getProductOriginalPrice(product);
-    final discount = _getProductDiscount(product);
     final priceAfterDiscount = _getProductPriceAfterDiscount(product);
-    final currency = _getProductCurrency(product); // استخدام الدالة الموحدة
+    final currency = _getProductCurrency(product);
     final hasValidDiscount = _hasValidDiscount(product);
     final isOutOfStock = product.status == "out of stock";
 
-    // تنسيق الأسعار
     final formattedPriceAfterDiscount = _formatPrice(priceAfterDiscount);
     final formattedOriginalPrice = _formatPrice(originalPrice);
-    final formattedDiscount = _formatPrice(discount);
 
     return GestureDetector(
       onTap: () => _goToDetails(product.id, productMap),
@@ -668,50 +699,19 @@ class _CategoryPageState extends State<CategoryPage> {
             Expanded(
               flex: 4,
               child: ClipRRect(
-                borderRadius: BorderRadius.vertical(top: Radius.circular(cardWidth * 0.05)),
+                borderRadius: BorderRadius.vertical(
+                  top: Radius.circular(cardWidth * 0.05),
+                ),
                 child: Stack(
                   children: [
-                    CachedNetworkImage(
-                      imageUrl: product.images.isNotEmpty
-                          ? ImageHome.getValidImageUrl(product.images.first)
-                          : '',
-                      fit: BoxFit.cover,
-                      width: double.infinity,
-                      height: double.infinity,
-                      placeholder: (context, url) => Container(
-                        color: Colors.grey[100],
-                        child: const Center(
-                          child: CircularProgressIndicator(
-                            color: Color(0xffFF580E),
-                            strokeWidth: 2,
-                          ),
-                        ),
-                      ),
-                      errorWidget: (context, url, error) => Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.image_not_supported_outlined,
-                            color: Colors.grey.shade400,
-                            size: cardWidth * 0.15,
-                          ),
-                          SizedBox(height: cardHeight * 0.04),
-                          Text(
-                            S.of(context).errorLoadingCategories,
-                            style: TextStyle(
-                              fontSize: cardWidth * 0.05,
-                              color: Colors.grey.shade600,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                    _buildProductImage(product, cardWidth, cardHeight),
                     Positioned(
                       top: cardWidth * 0.05,
                       left: cardWidth * 0.05,
                       child: GestureDetector(
-                        onTap: () => context.read<FavoriteCubit>().toggleFavoriteWithApi(product.id),
+                        onTap: () => context
+                            .read<FavoriteCubit>()
+                            .toggleFavoriteWithApi(product.id),
                         child: Container(
                           padding: EdgeInsets.all(cardWidth * 0.03),
                           decoration: const BoxDecoration(
@@ -720,7 +720,9 @@ class _CategoryPageState extends State<CategoryPage> {
                           ),
                           child: Icon(
                             isFav ? Icons.favorite : Icons.favorite_border,
-                            color: isFav ? const Color(0xffFF580E) : Colors.white,
+                            color: isFav
+                                ? const Color(0xffFF580E)
+                                : Colors.white,
                             size: cardWidth * 0.1,
                           ),
                         ),
@@ -737,108 +739,77 @@ class _CategoryPageState extends State<CategoryPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        product.name,
-                        textAlign: TextAlign.right,
-                        style: TextStyle(
-                          fontSize: cardHeight * 0.05,
-                          fontWeight: FontWeight.bold,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                    Text(
+                      product.name,
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                        fontSize: cardHeight * 0.05,
+                        fontWeight: FontWeight.bold,
                       ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                     SizedBox(height: cardHeight * 0.01),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        product.description,
-                        textAlign: TextAlign.right,
-                        style: TextStyle(
-                          fontSize: cardHeight * 0.045,
-                          color: Colors.grey[700],
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                    Text(
+                      product.description,
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                        fontSize: cardHeight * 0.045,
+                        color: Colors.grey[700],
                       ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                     SizedBox(height: cardHeight * 0.01),
-                    // عرض السعر في سطر واحد - العملة مرة واحدة فقط
-                    Container(
-                      constraints: BoxConstraints(maxWidth: cardWidth * 0.9),
-                      child: hasValidDiscount
-                          ? Row(
-                        mainAxisAlignment: MainAxisAlignment.start,
-                        children: [
-                          Flexible(
-                            child: Text(
-                              "$formattedPriceAfterDiscount ${S.of(context).SYP}",
-                              style: TextStyle(
-                                fontSize: cardHeight * 0.05,
-                                fontWeight: FontWeight.bold,
-                                color: const Color(0xffFF580E),
+                    hasValidDiscount
+                        ? Row(
+                            children: [
+                              Text(
+                                "$formattedPriceAfterDiscount $currency",
+                                style: TextStyle(
+                                  fontSize: cardHeight * 0.05,
+                                  fontWeight: FontWeight.bold,
+                                  color: const Color(0xffFF580E),
+                                ),
                               ),
-                              overflow: TextOverflow.ellipsis,
-                              softWrap: false,
+                              const SizedBox(width: 4),
+                              Text(
+                                formattedOriginalPrice,
+                                style: TextStyle(
+                                  fontSize: cardHeight * 0.04,
+                                  color: Colors.grey[600],
+                                  decoration: TextDecoration.lineThrough,
+                                ),
+                              ),
+                            ],
+                          )
+                        : Text(
+                            "$formattedPriceAfterDiscount $currency",
+                            style: TextStyle(
+                              fontSize: cardHeight * 0.05,
+                              fontWeight: FontWeight.bold,
+                              color: const Color(0xffFF580E),
                             ),
                           ),
-                          const SizedBox(width: 4),
-                          Flexible(
-                            child: Text(
-                              formattedOriginalPrice,
-                              style: TextStyle(
-                                fontSize: cardHeight * 0.04,
-                                color: Colors.grey[600],
-                                decoration: TextDecoration.lineThrough,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                              softWrap: false,
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          Flexible(
-                            child: Text(
-                              "$formattedDiscount%",
-                              style: TextStyle(
-                                fontSize: cardHeight * 0.04,
-                                color: KprimaryColor,
-                                fontWeight: FontWeight.bold,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                              softWrap: false,
-                            ),
-                          ),
-                        ],
-                      )
-                          : Text(
-                        "$formattedPriceAfterDiscount ${S.of(context).SYP}",
-                        style: TextStyle(
-                          fontSize: cardHeight * 0.05,
-                          fontWeight: FontWeight.bold,
-                          color: const Color(0xffFF580E),
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
-                      ),
-                    ),
                     const Spacer(),
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton(
                         onPressed: isOutOfStock
                             ? null
-                            : () => context.read<CartCubit>().toggleCartWithApi(product.id, productMap),
+                            : () => context.read<CartCubit>().toggleCartWithApi(
+                                product.id,
+                                productMap,
+                              ),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: isOutOfStock
-                              ? const Color.fromRGBO(128, 128, 128, 0.3)
-                              : isAdded
+                          backgroundColor: isOutOfStock || isAdded
                               ? const Color.fromRGBO(128, 128, 128, 0.3)
                               : const Color(0xffFF580E),
                           minimumSize: Size(double.infinity, cardHeight * 0.14),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(cardWidth * 0.15),
+                            borderRadius: BorderRadius.circular(
+                              cardWidth * 0.15,
+                            ),
                           ),
                         ),
                         child: Text(
@@ -852,8 +823,6 @@ class _CategoryPageState extends State<CategoryPage> {
                             fontWeight: FontWeight.bold,
                             color: Colors.white,
                           ),
-                          overflow: TextOverflow.ellipsis,
-                          maxLines: 1,
                         ),
                       ),
                     ),
@@ -867,7 +836,6 @@ class _CategoryPageState extends State<CategoryPage> {
       ),
     );
   }
-  // ==================== نهاية بناء بطاقة المنتج ====================
 
   Widget buildEmptyState() {
     final screenWidth = MediaQuery.of(context).size.width;
@@ -880,20 +848,14 @@ class _CategoryPageState extends State<CategoryPage> {
             "Assets/magnifying-glass.png",
             width: screenWidth * 0.5,
             height: screenWidth * 0.5,
-            fit: BoxFit.contain,
           ),
           SizedBox(height: screenHeight * 0.04),
           Text(
             _searchController.text.isNotEmpty || _isFilterActive
                 ? S.of(context).noResultsToShow
                 : S.of(context).noAdsYet,
-            style: TextStyle(
-              fontSize: screenWidth * 0.035,
-              color: Colors.grey,
-              fontWeight: FontWeight.w600,
-            ),
+            style: TextStyle(fontSize: screenWidth * 0.035, color: Colors.grey),
           ),
-          SizedBox(height: screenHeight * 0.1),
         ],
       ),
     );
@@ -904,6 +866,7 @@ class _CategoryPageState extends State<CategoryPage> {
     final screenWidth = MediaQuery.of(context).size.width;
     final screenHeight = MediaQuery.of(context).size.height;
     final textDirection = Directionality.of(context);
+
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: const SystemUiOverlayStyle(
         statusBarColor: Colors.white,
@@ -934,7 +897,7 @@ class _CategoryPageState extends State<CategoryPage> {
                         ),
                       ),
                       if ((_isFilterActive ||
-                          _searchController.text.isNotEmpty) &&
+                              _searchController.text.isNotEmpty) &&
                           _filteredProducts.isNotEmpty)
                         TextButton(
                           onPressed: _resetFilters,
@@ -949,7 +912,6 @@ class _CategoryPageState extends State<CategoryPage> {
                     ],
                   ),
                 ),
-              SizedBox(height: screenHeight * 0.01),
               Expanded(
                 child: Padding(
                   padding: EdgeInsets.symmetric(horizontal: screenWidth * 0.04),
@@ -960,91 +922,73 @@ class _CategoryPageState extends State<CategoryPage> {
                         ? _buildShimmer(screenWidth)
                         : _hasError
                         ? Center(
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            Icons.network_check,
-                            color: Colors.grey,
-                            size: screenWidth * 0.15,
-                          ),
-                          SizedBox(height: screenHeight * 0.02),
-                          Padding(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: screenWidth * 0.03,
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  Icons.network_check,
+                                  color: Colors.grey,
+                                  size: screenWidth * 0.15,
+                                ),
+                                SizedBox(height: screenHeight * 0.02),
+                                Text(
+                                  S.of(context).connectionTimeout,
+                                  style: TextStyle(
+                                    fontSize: screenWidth * 0.035,
+                                    color: Colors.grey[700],
+                                  ),
+                                ),
+                                SizedBox(height: screenHeight * 0.02),
+                                ElevatedButton(
+                                  onPressed: () => fetchCategoryProducts(
+                                    searchQuery:
+                                        _searchController.text.isNotEmpty
+                                        ? _searchController.text
+                                        : null,
+                                    minPrice: _currentMinPrice,
+                                    maxPrice: _currentMaxPrice,
+                                  ),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: KprimaryColor,
+                                  ),
+                                  child: Text(
+                                    S.of(context).tryAgain,
+                                    style: TextStyle(color: Colors.white),
+                                  ),
+                                ),
+                              ],
                             ),
-                            child: Text(
-                              S.of(context).connectionTimeout,
-                              style: TextStyle(
-                                fontSize: screenWidth * 0.035,
-                                color: Colors.grey[700],
-                              ),
-                              textAlign: TextAlign.center,
-                            ),
-                          ),
-                          SizedBox(height: screenHeight * 0.02),
-                          ElevatedButton(
-                            onPressed: () => fetchCategoryProducts(
-                              searchQuery: _searchController.text.isNotEmpty
-                                  ? _searchController.text
-                                  : null,
-                              minPrice: _currentMinPrice,
-                              maxPrice: _currentMaxPrice,
-                            ),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: KprimaryColor,
-                              shape: RoundedRectangleBorder(
-                                borderRadius:
-                                BorderRadius.circular(8),
-                              ),
-                            ),
-                            child: Text(
-                              S.of(context).tryAgain,
-                              style: TextStyle(
-                                fontSize: screenWidth * 0.035,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                          SizedBox(height: screenHeight * 0.1),
-                        ],
-                      ),
-                    )
+                          )
                         : _filteredProducts.isEmpty
                         ? buildEmptyState()
                         : BlocBuilder<FavoriteCubit, Set<int>>(
-                      builder: (context, favoriteIds) {
-                        return BlocBuilder<CartCubit, CartState>(
-                          builder: (context, cartState) {
-                            return GridView.builder(
-                              controller: _scrollController,
-                              gridDelegate:
-                              const SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: 2,
-                                crossAxisSpacing: 16,
-                                mainAxisSpacing: 16,
-                                childAspectRatio: 0.65,
-                              ),
-                              itemCount: _filteredProducts.length,
-                              itemBuilder: (context, index) {
-                                final product =
-                                _filteredProducts[index];
-                                final isFav =
-                                favoriteIds.contains(product.id);
-                                final isAdded =
-                                cartState.cartIds.contains(product.id);
-                                return buildCard(
-                                  product,
-                                  isFav,
-                                  isAdded,
-                                  screenWidth,
-                                );
-                              },
-                            );
-                          },
-                        );
-                      },
-                    ),
+                            builder: (context, favoriteIds) {
+                              return BlocBuilder<CartCubit, CartState>(
+                                builder: (context, cartState) {
+                                  return GridView.builder(
+                                    controller: _scrollController,
+                                    gridDelegate:
+                                        const SliverGridDelegateWithFixedCrossAxisCount(
+                                          crossAxisCount: 2,
+                                          crossAxisSpacing: 16,
+                                          mainAxisSpacing: 16,
+                                          childAspectRatio: 0.65,
+                                        ),
+                                    itemCount: _filteredProducts.length,
+                                    itemBuilder: (context, index) {
+                                      final product = _filteredProducts[index];
+                                      return buildCard(
+                                        product,
+                                        favoriteIds.contains(product.id),
+                                        cartState.cartIds.contains(product.id),
+                                        screenWidth,
+                                      );
+                                    },
+                                  );
+                                },
+                              );
+                            },
+                          ),
                   ),
                 ),
               ),

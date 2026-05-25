@@ -13,7 +13,6 @@ import '../../../../../../Core/Services/api_constants.dart';
 import '../../../../../../Core/Widgets/AppBar.dart';
 import '../../../../Categories/presentation/view_model/filter_products_cubit.dart';
 import '../../../../Categories/presentation/view_model/views/Widgets/FilterBottomSheet.dart';
-import '../../../../Home/presentation/view_model/views/widgets/ImageHome.dart';
 import '../../../Data/Models/ProductModel.dart';
 import '../cart_cubit.dart';
 import '../favorite_cubit.dart';
@@ -64,7 +63,6 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
   }
 
   String _formatPrice(double price) {
-    // تنسيق السعر لإزالة الأصفار غير الضرورية
     if (price == price.toInt()) {
       return price.toInt().toString();
     }
@@ -82,12 +80,10 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
   }
 
   double _getProductPriceAfterDiscount(ProductModel product) {
-    // استخدام السعر بعد الخصم من الموديل إذا كان موجوداً
     final priceAfterDiscount = _getSafePrice(product.priceAfterDiscount);
     if (priceAfterDiscount > 0) {
       return priceAfterDiscount;
     }
-    // حساب السعر بعد الخصم إذا لم يكن موجوداً
     final originalPrice = _getProductOriginalPrice(product);
     final discount = _getProductDiscount(product);
     if (discount > 0 && originalPrice > 0) {
@@ -102,7 +98,98 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
     final priceAfterDiscount = _getProductPriceAfterDiscount(product);
     return discount > 0 && originalPrice > priceAfterDiscount;
   }
+
+  String _getProductCurrency(ProductModel product, BuildContext context) {
+    final currency = _getSafeString(product.currencyType);
+    return currency.isNotEmpty ? currency : S.of(context).SYP;
+  }
   // ==================== نهاية دوال معالجة الأسعار ====================
+
+  // ==================== دوال معالجة الصور (المضافة لحل المشكلة) ====================
+
+  /// استخراج رابط الصورة من أي صيغة كانت (نص أو Map أو List)
+  String? _extractImageUrl(dynamic imageData) {
+    if (imageData == null) return null;
+
+    // الحالة 1: String مباشر
+    if (imageData is String) {
+      final trimmed = imageData.trim();
+      if (trimmed.isEmpty) return null;
+
+      // إذا كان النص على شكل {id: 296, url: https://...}
+      if (trimmed.startsWith('{') && trimmed.contains('url:')) {
+        final regex = RegExp(r'url:\s*([^}\s]+)');
+        final match = regex.firstMatch(trimmed);
+        if (match != null) {
+          final extractedUrl = match.group(1);
+          if (extractedUrl != null && extractedUrl.isNotEmpty) {
+            return extractedUrl;
+          }
+        }
+      }
+
+      // إذا كان الرابط مباشراً
+      return trimmed;
+    }
+
+    // الحالة 2: Map حقيقي
+    if (imageData is Map) {
+      if (imageData.containsKey('url')) {
+        final url = imageData['url'];
+        if (url is String && url.isNotEmpty) return url;
+      }
+      if (imageData.containsKey('image')) {
+        final image = imageData['image'];
+        if (image is String && image.isNotEmpty) return image;
+      }
+      if (imageData.containsKey('path')) {
+        final path = imageData['path'];
+        if (path is String && path.isNotEmpty) return path;
+      }
+    }
+
+    // الحالة 3: List
+    if (imageData is List && imageData.isNotEmpty) {
+      return _extractImageUrl(imageData.first);
+    }
+
+    return null;
+  }
+
+  /// بناء رابط الصورة الكامل
+  String _buildFullImageUrl(String path) {
+    String cleanPath = path.trim();
+
+    // إذا كان الرابط كاملاً
+    if (cleanPath.startsWith('http://') || cleanPath.startsWith('https://')) {
+      return cleanPath;
+    }
+
+    // الحصول على baseUrl
+    String baseUrl = ApiConstants.baseUrl;
+    while (baseUrl.endsWith('/')) {
+      baseUrl = baseUrl.substring(0, baseUrl.length - 1);
+    }
+
+    while (cleanPath.startsWith('/')) {
+      cleanPath = cleanPath.substring(1);
+    }
+
+    return '$baseUrl/$cleanPath';
+  }
+
+  /// الحصول على رابط الصورة من المنتج
+  String? _getProductImageUrl(ProductModel product) {
+    if (product.images != null && product.images!.isNotEmpty) {
+      final firstImage = product.images!.first;
+      final extractedUrl = _extractImageUrl(firstImage);
+      if (extractedUrl != null && extractedUrl.isNotEmpty) {
+        return _buildFullImageUrl(extractedUrl);
+      }
+    }
+    return null;
+  }
+  // ==================== نهاية دوال معالجة الصور ====================
 
   @override
   void initState() {
@@ -226,7 +313,6 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
       } catch (_) {}
       _cancelToken = CancelToken();
 
-      // مطابق Postman: type=ads&min_price=0&max_price=250 (حتى لو 0)
       final double effectiveMin = minPrice ?? _currentMinPrice;
       final double effectiveMax = maxPrice ?? _currentMaxPrice;
 
@@ -254,7 +340,6 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
 
       if (response.statusCode == 200) {
         try {
-          // أحياناً response.data يأتي كنص
           dynamic raw = response.data;
           if (raw is String) raw = jsonDecode(raw);
 
@@ -286,7 +371,6 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
               final normalized = _normalizeProductJson(e as Map<String, dynamic>);
               return ProductModel.fromJson(normalized);
             } catch (err) {
-              // نسجل فقط في الـ log ولا نسقط الصفحة
               debugPrint('Product parse failed: $err');
               return null;
             }
@@ -307,7 +391,6 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
                 (_currentMinPrice > 0) ||
                 (_currentMaxPrice != kFilterMaxPrice);
 
-            // تحديث القيم الفعلية
             _currentMinPrice = effectiveMin;
             _currentMaxPrice = effectiveMax;
 
@@ -324,7 +407,7 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
             _isLoading = false;
             _isSearchLoading = false;
             _hasError = true;
-            _errorMessage = ''; // لا نعرض تفاصيل الاستثناءات
+            _errorMessage = '';
           });
         }
       } else {
@@ -334,7 +417,7 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
           _isLoading = false;
           _isSearchLoading = false;
           _hasError = true;
-          _errorMessage = ''; // رسالة موحدة فقط للمستخدم
+          _errorMessage = '';
         });
       }
     } catch (e) {
@@ -345,7 +428,7 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
         _isLoading = false;
         _isSearchLoading = false;
         _hasError = true;
-        _errorMessage = ''; // بدون طباعة نص الاستثناء
+        _errorMessage = '';
       });
     }
   }
@@ -552,10 +635,9 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
     );
   }
 
-  // ==================== بناء بطاقة المنتج المحسنة مثل طوق النجاة ====================
+  // ==================== بناء بطاقة المنتج المحسنة ====================
   Widget _buildProductCard(
       ProductModel product,
-      Map<String, dynamic> productMap,
       int productId,
       bool isFav,
       bool isAdded,
@@ -568,7 +650,7 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
     final originalPrice = _getProductOriginalPrice(product);
     final discount = _getProductDiscount(product);
     final priceAfterDiscount = _getProductPriceAfterDiscount(product);
-    final currency = _getSafeString(product.currencyType);
+    final currency = _getProductCurrency(product, context);
     final hasValidDiscount = _hasValidDiscount(product);
     final isOutOfStock = product.status == "out of stock";
 
@@ -577,8 +659,14 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
     final formattedOriginalPrice = _formatPrice(originalPrice);
     final formattedDiscount = _formatPrice(discount);
 
+    // الحصول على رابط الصورة المعالج
+    final imageUrl = _getProductImageUrl(product);
+
     return GestureDetector(
-      onTap: () => _navigateToProductDetails(context, productId, productMap),
+      onTap: () {
+        final productMap = product.toMap();
+        _navigateToProductDetails(context, productId, productMap);
+      },
       child: Container(
         width: cardWidth,
         height: cardHeight,
@@ -602,7 +690,7 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
                 borderRadius: BorderRadius.vertical(
                   top: Radius.circular(cardWidth * 0.05),
                 ),
-                child: _buildImageSection(productMap, productId, isFav, cardWidth, cardHeight),
+                child: _buildImageSection(product, imageUrl, productId, isFav, cardWidth, cardHeight),
               ),
             ),
             Expanded(
@@ -638,7 +726,6 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
                       ),
                     ),
                     SizedBox(height: cardHeight * 0.01),
-                    // عرض السعر في سطر واحد - العملة مرة واحدة فقط
                     Container(
                       constraints: BoxConstraints(maxWidth: cardWidth * 0.9),
                       child: hasValidDiscount
@@ -647,7 +734,7 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
                         children: [
                           Flexible(
                             child: Text(
-                              "$formattedPriceAfterDiscount ${S.of(context).SYP}",
+                              "$formattedPriceAfterDiscount $currency",
                               style: TextStyle(
                                 fontSize: cardHeight * 0.05,
                                 fontWeight: FontWeight.bold,
@@ -686,7 +773,7 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
                         ],
                       )
                           : Text(
-                        "$formattedPriceAfterDiscount ${S.of(context).SYP}",
+                        "$formattedPriceAfterDiscount $currency",
                         style: TextStyle(
                           fontSize: cardHeight * 0.05,
                           fontWeight: FontWeight.bold,
@@ -702,7 +789,10 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
                       child: ElevatedButton(
                         onPressed: isOutOfStock
                             ? null
-                            : () => context.read<CartCubit>().toggleCartWithApi(productId, productMap),
+                            : () {
+                          final productMap = product.toMap();
+                          context.read<CartCubit>().toggleCartWithApi(productId, productMap);
+                        },
                         style: ElevatedButton.styleFrom(
                           backgroundColor: isOutOfStock
                               ? const Color.fromRGBO(128, 128, 128, 0.3)
@@ -743,27 +833,25 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
   // ==================== نهاية بناء بطاقة المنتج ====================
 
   Widget _buildImageSection(
-      Map<String, dynamic> productMap,
+      ProductModel product,
+      String? imageUrl,
       int productId,
       bool isFav,
       double cardWidth,
       double cardHeight,
       ) {
-    final imageUrl = (productMap['images'] is List && productMap['images'].isNotEmpty)
-        ? productMap['images'][0]
-        : null;
-
-    if (imageUrl == null || imageUrl.toString().isEmpty) {
+    if (imageUrl == null || imageUrl.isEmpty) {
       return _buildImageErrorPlaceholder(cardWidth, cardHeight);
     }
 
     return Stack(
       children: [
         CachedNetworkImage(
-          imageUrl: ImageHome.getValidImageUrl(imageUrl),
+          imageUrl: imageUrl,
           fit: BoxFit.cover,
           width: double.infinity,
           height: double.infinity,
+          cacheKey: 'product_image_${product.id}_${imageUrl.hashCode}',
           placeholder: (context, url) => Container(
             color: Colors.grey[100],
             child: Center(
@@ -961,7 +1049,6 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
                       Padding(
                         padding: EdgeInsets.symmetric(horizontal: screenWidth * 0.03),
                         child: Text(
-                          // رسالة موحّدة فقط بدون تفاصيل الاستثناءات
                           S.of(context).connectionTimeout,
                           style: TextStyle(
                             fontSize: screenWidth * 0.035,
@@ -1013,12 +1100,8 @@ class _SuggestionsPageState extends State<SuggestionsPage> {
                           itemCount: _displayedProducts.length,
                           itemBuilder: (context, index) {
                             final product = _displayedProducts[index];
-                            final productMap = product.toMap()
-                              ..['images'] = ImageHome.processImageList(product.images);
-
                             return _buildProductCard(
                               product,
-                              productMap,
                               product.id,
                               favoriteIds.contains(product.id),
                               cartState.cartIds.contains(product.id),

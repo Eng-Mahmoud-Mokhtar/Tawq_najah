@@ -10,7 +10,6 @@ import '../../../../../../Core/Widgets/buildImageError.dart';
 import '../../../../../../Core/utiles/Colors.dart';
 import '../../../../../../generated/l10n.dart';
 import '../../../../Home/presentation/view_model/views/HomeStructure.dart';
-import '../../../../Home/presentation/view_model/views/widgets/ImageHome.dart';
 import '../../../../Product/Data/Models/ProductModel.dart';
 import '../../../../Product/presentation/view_model/cart_cubit.dart';
 import 'dart:convert';
@@ -250,6 +249,88 @@ class _FavoritesView extends StatelessWidget {
   }
   // ==================== نهاية دوال معالجة الأسعار ====================
 
+  // ==================== دوال معالجة الصور (المضافة لحل المشكلة) ====================
+
+  /// استخراج رابط الصورة من أي صيغة كانت (نص أو Map أو List)
+  String? _extractImageUrl(dynamic imageData) {
+    if (imageData == null) return null;
+
+    // الحالة 1: String مباشر
+    if (imageData is String) {
+      final trimmed = imageData.trim();
+      if (trimmed.isEmpty) return null;
+
+      // إذا كان النص على شكل {id: 296, url: https://...}
+      if (trimmed.startsWith('{') && trimmed.contains('url:')) {
+        final regex = RegExp(r'url:\s*([^}\s]+)');
+        final match = regex.firstMatch(trimmed);
+        if (match != null) {
+          final extractedUrl = match.group(1);
+          if (extractedUrl != null && extractedUrl.isNotEmpty) {
+            return extractedUrl;
+          }
+        }
+      }
+
+      // إذا كان الرابط مباشراً
+      return trimmed;
+    }
+
+    // الحالة 2: Map حقيقي
+    if (imageData is Map) {
+      if (imageData.containsKey('url')) {
+        final url = imageData['url'];
+        if (url is String && url.isNotEmpty) return url;
+      }
+      if (imageData.containsKey('image')) {
+        final image = imageData['image'];
+        if (image is String && image.isNotEmpty) return image;
+      }
+    }
+
+    // الحالة 3: List
+    if (imageData is List && imageData.isNotEmpty) {
+      return _extractImageUrl(imageData.first);
+    }
+
+    return null;
+  }
+
+  /// بناء رابط الصورة الكامل
+  String _buildFullImageUrl(String path) {
+    String cleanPath = path.trim();
+
+    // إذا كان الرابط كاملاً
+    if (cleanPath.startsWith('http://') || cleanPath.startsWith('https://')) {
+      return cleanPath;
+    }
+
+    // الحصول على baseUrl
+    String baseUrl = ApiConstants.baseUrl;
+    while (baseUrl.endsWith('/')) {
+      baseUrl = baseUrl.substring(0, baseUrl.length - 1);
+    }
+
+    while (cleanPath.startsWith('/')) {
+      cleanPath = cleanPath.substring(1);
+    }
+
+    return '$baseUrl/$cleanPath';
+  }
+
+  /// الحصول على رابط الصورة من المنتج
+  String? _getProductImageUrl(ProductModel product) {
+    if (product.images != null && product.images!.isNotEmpty) {
+      final firstImage = product.images!.first;
+      final extractedUrl = _extractImageUrl(firstImage);
+      if (extractedUrl != null && extractedUrl.isNotEmpty) {
+        return _buildFullImageUrl(extractedUrl);
+      }
+    }
+    return null;
+  }
+  // ==================== نهاية دوال معالجة الصور ====================
+
   void _goToDetails(int id, Map<String, dynamic> data, BuildContext context) {
     Navigator.push(
       context,
@@ -284,7 +365,7 @@ class _FavoritesView extends StatelessWidget {
               itemBuilder: (_, index) {
                 final p = state.products[index];
                 final map = p.toMap();
-                map['images'] = ImageHome.processImageList(p.images);
+                // لا نضيف 'images' هنا لأننا سنستخدم الدوال الجديدة
 
                 return _buildCard(context, p, map, w);
               },
@@ -312,6 +393,9 @@ class _FavoritesView extends StatelessWidget {
     final formattedOriginalPrice = _formatPrice(originalPrice);
     final formattedDiscount = _formatPrice(discount);
 
+    // الحصول على رابط الصورة المعالج
+    final imageUrl = _getProductImageUrl(product);
+
     return GestureDetector(
       onTap: () => _goToDetails(product.id, map, context),
       child: Container(
@@ -335,10 +419,10 @@ class _FavoritesView extends StatelessWidget {
                 borderRadius: BorderRadius.vertical(top: Radius.circular(cw * 0.05)),
                 child: Stack(
                   children: [
-                    CachedNetworkImage(
-                      imageUrl: product.images.isNotEmpty
-                          ? ImageHome.getValidImageUrl(product.images.first)
-                          : '',
+                    // استخدام CachedNetworkImage مع الرابط المعالج
+                    (imageUrl != null && imageUrl.isNotEmpty)
+                        ? CachedNetworkImage(
+                      imageUrl: imageUrl,
                       fit: BoxFit.cover,
                       width: double.infinity,
                       height: double.infinity,
@@ -352,7 +436,8 @@ class _FavoritesView extends StatelessWidget {
                         ),
                       ),
                       errorWidget: (_, __, ___) => buildImageErrorPlaceholder(context, cw, ch * 0.4),
-                    ),
+                    )
+                        : buildImageErrorPlaceholder(context, cw, ch * 0.4),
                     Positioned(
                       top: cw * 0.05,
                       left: cw * 0.05,

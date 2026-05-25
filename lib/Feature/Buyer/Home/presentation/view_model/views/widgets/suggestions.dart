@@ -6,7 +6,6 @@ import 'package:tawqalnajah/Feature/Buyer/Product/presentation/view_model/views/
 import '../../../../../../../Core/utiles/Colors.dart';
 import '../../../../../../../generated/l10n.dart';
 import '../../../../../Product/Data/Models/ProductModel.dart';
-import '../widgets/ImageHome.dart';
 
 class SuggestionsSection extends StatelessWidget {
   final double screenWidth;
@@ -226,28 +225,9 @@ class SuggestionsSection extends StatelessWidget {
       itemBuilder: (_, index) {
         final product = suggestedProducts[index];
 
-        // معالجة الصور مرة واحدة
-        final processedImages = ImageHome.processImageList(product.images);
-        // تحديث قائمة الصور في المنتج
-        final updatedProduct = ProductModel(
-          id: product.id,
-          name: product.name,
-          code: product.code,
-          price: product.price,
-          priceAfterDiscount: product.priceAfterDiscount,
-          discount: product.discount,
-          description: product.description,
-          categoryName: product.categoryName,
-          categoryId: product.categoryId,
-          isDelivered: product.isDelivered,
-          isInstallment: product.isInstallment,
-          status: product.status,
-          totalRate: product.totalRate,
-          avgRate: product.avgRate,
-          images: processedImages,
-          isFavorite: product.isFavorite,
-          currencyType: product.currencyType,
-        );
+        // ✅ إزالة المعالجة المزدوجة للصور - دع HomeAdCard يتعامل معها
+        // لا نقوم بمعالجة الصور هنا لأن HomeAdCard لديه دوال معالجة خاصة به
+        // نمرر المنتج كما هو (بنفس بيانات الصور الأصلية)
 
         return Padding(
           padding: EdgeInsetsDirectional.only(
@@ -257,21 +237,20 @@ class SuggestionsSection extends StatelessWidget {
             width: cardWidth,
             height: cardHeight,
             child: HomeAdCard(
-              key: ValueKey('suggestion_${product.id}_${product.images.hashCode}'),
-              product: updatedProduct, // تمرير ProductModel مباشرة
+              key: ValueKey('suggestion_${product.id}'),
+              product: product, // ✅ تمرير المنتج مباشرة دون معالجة مسبقة
               onTap: () {
                 Navigator.push(
                   context,
                   MaterialPageRoute(
                     builder: (_) => ProductDetails(
                       productId: product.id,
-                      initialProductData: product.toMap(), // نحتاج للـ Map للتوافق
+                      initialProductData: product.toMap(),
                     ),
                   ),
                 );
               },
               onFavoriteChanged: (isFavorite) {
-                // يمكن إضافة منطق تحديث المفضلة هنا إذا لزم الأمر
                 print('Product ${product.id} favorite changed to $isFavorite');
               },
             ),

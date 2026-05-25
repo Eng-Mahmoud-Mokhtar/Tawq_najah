@@ -4,6 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:tawqalnajah/Feature/Buyer/Product/presentation/view_model/cart_cubit.dart';
 import 'package:tawqalnajah/Feature/Buyer/Product/presentation/view_model/favorite_cubit.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../../../../Core/Services/api_constants.dart';
 import '../../../../../../Core/Widgets/AppBar.dart';
 import '../../../../../../Core/utiles/Colors.dart';
 import '../../../../../../generated/l10n.dart';
@@ -40,6 +41,109 @@ class _ProductDetailsState extends State<ProductDetails> {
   final Map<int, bool> _relatedCartLoading = {};
   final Map<int, bool> _relatedFavoriteLoading = {};
   final Dio _dio = Dio();
+
+  // ==================== دوال معالجة الصور (المضافة لحل المشكلة) ====================
+
+  /// استخراج رابط الصورة من أي صيغة كانت (نص أو Map أو List)
+  String? _extractImageUrl(dynamic imageData) {
+    if (imageData == null) return null;
+
+    // الحالة 1: String مباشر
+    if (imageData is String) {
+      final trimmed = imageData.trim();
+      if (trimmed.isEmpty) return null;
+
+      // إذا كان النص على شكل {id: 296, url: https://...}
+      if (trimmed.startsWith('{') && trimmed.contains('url:')) {
+        final regex = RegExp(r'url:\s*([^}\s]+)');
+        final match = regex.firstMatch(trimmed);
+        if (match != null) {
+          final extractedUrl = match.group(1);
+          if (extractedUrl != null && extractedUrl.isNotEmpty) {
+            return extractedUrl;
+          }
+        }
+      }
+
+      // إذا كان الرابط مباشراً
+      return trimmed;
+    }
+
+    // الحالة 2: Map حقيقي
+    if (imageData is Map) {
+      if (imageData.containsKey('url')) {
+        final url = imageData['url'];
+        if (url is String && url.isNotEmpty) return url;
+      }
+      if (imageData.containsKey('image')) {
+        final image = imageData['image'];
+        if (image is String && image.isNotEmpty) return image;
+      }
+      if (imageData.containsKey('path')) {
+        final path = imageData['path'];
+        if (path is String && path.isNotEmpty) return path;
+      }
+    }
+
+    // الحالة 3: List
+    if (imageData is List && imageData.isNotEmpty) {
+      return _extractImageUrl(imageData.first);
+    }
+
+    return null;
+  }
+
+  /// بناء رابط الصورة الكامل
+  String _buildFullImageUrl(String path) {
+    String cleanPath = path.trim();
+
+    // إذا كان الرابط كاملاً
+    if (cleanPath.startsWith('http://') || cleanPath.startsWith('https://')) {
+      return cleanPath;
+    }
+
+    // الحصول على baseUrl
+    String baseUrl = ApiConstants.baseUrl;
+    while (baseUrl.endsWith('/')) {
+      baseUrl = baseUrl.substring(0, baseUrl.length - 1);
+    }
+
+    while (cleanPath.startsWith('/')) {
+      cleanPath = cleanPath.substring(1);
+    }
+
+    return '$baseUrl/$cleanPath';
+  }
+
+  /// الحصول على قائمة روابط الصور المعالجة
+  List<String> _getProcessedImages(dynamic imagesData) {
+    List<String> result = [];
+
+    if (imagesData == null) return result;
+
+    if (imagesData is List) {
+      for (var item in imagesData) {
+        final url = _extractImageUrl(item);
+        if (url != null && url.isNotEmpty) {
+          result.add(_buildFullImageUrl(url));
+        }
+      }
+    } else if (imagesData is String) {
+      final url = _extractImageUrl(imagesData);
+      if (url != null && url.isNotEmpty) {
+        result.add(_buildFullImageUrl(url));
+      }
+    }
+
+    return result;
+  }
+
+  /// الحصول على أول رابط صورة معالج لمنتج
+  String? _getFirstProcessedImage(dynamic imagesData) {
+    final images = _getProcessedImages(imagesData);
+    return images.isNotEmpty ? images.first : null;
+  }
+  // ==================== نهاية دوال معالجة الصور ====================
 
   @override
   void initState() {
@@ -97,30 +201,22 @@ class _ProductDetailsState extends State<ProductDetails> {
 
   List<String> _getProductImages() {
     final raw = _productData['images'] ?? _productData['image'] ?? [];
-    if (raw is List) {
-      return raw
-          .map((e) => e.toString())
-          .where((e) => e.trim().isNotEmpty)
-          .toList();
-    }
-    if (raw is String && raw.trim().isNotEmpty) {
-      return [raw.trim()];
-    }
-    return <String>[];
+    return _getProcessedImages(raw);
   }
 
-  List<String> _getRelatedProductImages(Map<String, dynamic> product) {
-    final raw = product['images'] ?? product['image'] ?? [];
-    if (raw is List) {
-      return raw
-          .map((e) => e.toString())
-          .where((e) => e.trim().isNotEmpty)
-          .toList();
+  String? _getProductMainImage() {
+    final images = _getProductImages();
+    return images.isNotEmpty ? images.first : null;
+  }
+
+  String? _getSellerImage() {
+    final raw = _sellerData['image'];
+    if (raw == null) return null;
+    final url = _extractImageUrl(raw);
+    if (url != null && url.isNotEmpty) {
+      return _buildFullImageUrl(url);
     }
-    if (raw is String && raw.trim().isNotEmpty) {
-      return [raw.trim()];
-    }
-    return <String>[];
+    return null;
   }
 
   /// ------------------- دوال مساعدة لمعالجة الأسعار -------------------
@@ -160,14 +256,12 @@ class _ProductDetailsState extends State<ProductDetails> {
   }
 
   double _getProductPriceAfterDiscount() {
-    // عرض السعر بعد الخصم إذا كان موجوداً
     if (_productData['priceAfterDiscount'] != null && _getSafePrice(_productData['priceAfterDiscount']) > 0) {
       return _getSafePrice(_productData['priceAfterDiscount']);
     }
     if (widget.initialProductData['priceAfterDiscount'] != null && _getSafePrice(widget.initialProductData['priceAfterDiscount']) > 0) {
       return _getSafePrice(widget.initialProductData['priceAfterDiscount']);
     }
-    // حساب السعر بعد الخصم إذا لم يكن موجوداً
     double originalPrice = _getProductOriginalPrice();
     double discount = _getProductDiscount();
     if (discount > 0 && originalPrice > 0) {
@@ -176,6 +270,10 @@ class _ProductDetailsState extends State<ProductDetails> {
     return originalPrice;
   }
 
+  String _getProductCurrency() {
+    final currency = _getSafeString(_productData['currency_type']);
+    return currency.isNotEmpty ? currency : S.of(context).SYP;
+  }
   /// ------------------- نهاية دوال معالجة الأسعار -------------------
 
   Future<void> _handleAddToCart() async {
@@ -408,6 +506,8 @@ class _ProductDetailsState extends State<ProductDetails> {
 
   Widget _buildSellerInfo(double screenWidth, double screenHeight) {
     final bool hasSeller = _sellerData.isNotEmpty;
+    final sellerImageUrl = _getSellerImage();
+
     return Container(
       decoration: BoxDecoration(
         color: Colors.white,
@@ -459,12 +559,9 @@ class _ProductDetailsState extends State<ProductDetails> {
                 CircleAvatar(
                   radius: screenWidth * 0.07,
                   backgroundColor: Colors.grey.shade300,
-                  backgroundImage:
-                  (_sellerData['image'] != null &&
-                      _sellerData['image'].toString().isNotEmpty)
-                      ? NetworkImage(_sellerData['image'])
-                      : const AssetImage('Assets/fallback_image.png')
-                  as ImageProvider,
+                  backgroundImage: (sellerImageUrl != null && sellerImageUrl.isNotEmpty)
+                      ? NetworkImage(sellerImageUrl)
+                      : const AssetImage('Assets/fallback_image.png') as ImageProvider,
                 ),
                 SizedBox(width: screenWidth * 0.03),
                 Expanded(
@@ -617,26 +714,24 @@ class _ProductDetailsState extends State<ProductDetails> {
                     itemBuilder: (context, index) {
                       final product = _relatedProducts[index];
                       final productId = product['id'];
-                      final images = _getRelatedProductImages(product);
+                      final productImages = _getProcessedImages(product['images'] ?? product['image']);
+                      final firstImage = productImages.isNotEmpty ? productImages.first : null;
 
-                      // ------------------- معالجة أسعار المنتجات ذات الصلة -------------------
+                      // معالجة أسعار المنتجات ذات الصلة
                       double productOriginalPrice = _getSafePrice(product['price']);
                       double productDiscount = _getSafePrice(product['discount']);
                       double productPriceAfterDiscount = _getSafePrice(product['priceAfterDiscount']);
 
-                      // حساب السعر بعد الخصم إذا لم يكن موجوداً
                       if (productPriceAfterDiscount == 0 && productDiscount > 0 && productOriginalPrice > 0) {
                         productPriceAfterDiscount = productOriginalPrice - (productOriginalPrice * productDiscount / 100);
                       }
 
-                      // التأكد من وجود قيمة للسعر بعد الخصم
                       if (productPriceAfterDiscount == 0) {
                         productPriceAfterDiscount = productOriginalPrice;
                       }
 
                       bool hasValidDiscount = productDiscount > 0 && productOriginalPrice > productPriceAfterDiscount;
                       final currency = _getSafeString(product['currency_type']);
-                      // ------------------- انتهت معالجة الأسعار -------------------
 
                       final cardHeight = screenHeight * 0.35;
                       final cardWidth = cardHeight * 0.65;
@@ -679,9 +774,9 @@ class _ProductDetailsState extends State<ProductDetails> {
                                   ),
                                   child: Stack(
                                     children: [
-                                      images.isNotEmpty
+                                      (firstImage != null && firstImage.isNotEmpty)
                                           ? Image.network(
-                                        images.first,
+                                        firstImage,
                                         fit: BoxFit.cover,
                                         width: double.infinity,
                                         height: double.infinity,
@@ -796,12 +891,11 @@ class _ProductDetailsState extends State<ProductDetails> {
                                             SizedBox(
                                               height: cardHeight * 0.012,
                                             ),
-                                            // ------------------- عرض السعر في المنتجات ذات الصلة -------------------
                                             Row(
                                               mainAxisAlignment: MainAxisAlignment.start,
                                               children: [
                                                 Text(
-                                                  "${productPriceAfterDiscount.toStringAsFixed(0)} ${S.of(context).SYP}",
+                                                  "${productPriceAfterDiscount.toStringAsFixed(0)} $currency",
                                                   style: TextStyle(
                                                     fontSize: cardHeight * 0.04,
                                                     fontWeight: FontWeight.bold,
@@ -832,7 +926,6 @@ class _ProductDetailsState extends State<ProductDetails> {
                                                 ],
                                               ],
                                             ),
-                                            // ------------------- انتهى عرض السعر -------------------
                                             const Spacer(),
                                             SizedBox(
                                               width: double.infinity,
@@ -1168,13 +1261,11 @@ class _ProductDetailsState extends State<ProductDetails> {
     final screenWidth = MediaQuery.of(context).size.width;
     final screenHeight = MediaQuery.of(context).size.height;
 
-    // ------------------- استخدام الدوال الآمنة لعرض السعر -------------------
     final originalPrice = _getProductOriginalPrice();
     final discount = _getProductDiscount();
     final priceAfterDiscount = _getProductPriceAfterDiscount();
-    final currency = _getSafeString(_productData['currency_type']);
+    final currency = _getProductCurrency();
     final avgRate = _productData['avg_rate']?.toStringAsFixed(1) ?? '0.0';
-    // ------------------- انتهى -------------------
 
     return BlocBuilder<CartCubit, CartState>(
       builder: (context, cartState) {
@@ -1236,11 +1327,10 @@ class _ProductDetailsState extends State<ProductDetails> {
                               ),
                             ),
                             SizedBox(height: screenHeight * 0.01),
-                            // ------------------- عرض السعر الرئيسي -------------------
                             Row(
                               children: [
                                 Text(
-                                  "${priceAfterDiscount.toStringAsFixed(0)} ${S.of(context).SYP }",
+                                  "${priceAfterDiscount.toStringAsFixed(0)} $currency",
                                   style: TextStyle(
                                     fontSize: screenWidth * 0.04,
                                     fontWeight: FontWeight.bold,
@@ -1269,7 +1359,6 @@ class _ProductDetailsState extends State<ProductDetails> {
                                 ],
                               ],
                             ),
-                            // ------------------- انتهى عرض السعر -------------------
                             SizedBox(height: screenHeight * 0.02),
                             buildShippingCard(screenWidth, screenHeight),
                             SizedBox(height: screenHeight * 0.02),

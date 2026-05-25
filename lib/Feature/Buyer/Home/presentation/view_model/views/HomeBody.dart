@@ -42,7 +42,8 @@ class BuyerHomePage extends StatefulWidget {
   State<BuyerHomePage> createState() => _BuyerHomePageState();
 }
 
-class _BuyerHomePageState extends State<BuyerHomePage> with WidgetsBindingObserver {
+class _BuyerHomePageState extends State<BuyerHomePage>
+    with WidgetsBindingObserver {
   static const List<IconData> icons = [
     Icons.storefront,
     Icons.smartphone_sharp,
@@ -75,14 +76,11 @@ class _BuyerHomePageState extends State<BuyerHomePage> with WidgetsBindingObserv
     _loadTokenAndBanners();
     _homeCubit.loadProfile();
     _homeCubit.loadCategories();
-
-    // ✅ الاستماع لتغييرات الـ NotificationCubit لتحديث الصفحة
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _setupNotificationListener();
     });
   }
 
-  // ✅ إعداد مستمع للإشعارات لتحديث الـ UI
   void _setupNotificationListener() {
     try {
       _notificationCubit = context.read<NotificationCubit>();
@@ -90,7 +88,6 @@ class _BuyerHomePageState extends State<BuyerHomePage> with WidgetsBindingObserv
         _notificationSubscription = _notificationCubit!.stream.listen((state) {
           if (mounted) {
             print('🔔 Notification state changed, rebuilding UI...');
-            // ✅ إعادة بناء الصفحة عند تغيير حالة الإشعارات
             setState(() {});
           }
         });
@@ -102,7 +99,6 @@ class _BuyerHomePageState extends State<BuyerHomePage> with WidgetsBindingObserv
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // ✅ لما التطبيق يرجع من الخلفية
     if (state == AppLifecycleState.resumed) {
       _refreshNotifications();
     }
@@ -112,10 +108,8 @@ class _BuyerHomePageState extends State<BuyerHomePage> with WidgetsBindingObserv
     Future.delayed(Duration.zero, () {
       if (mounted) {
         try {
-          // ✅ تحديث الإشعارات من الـ API
           final cubit = context.read<NotificationCubit>();
           cubit.refreshNotifications();
-          // ✅ إعادة بناء الصفحة بعد التحديث
           setState(() {});
           print('🔄 Notifications refreshed from API');
         } catch (e) {
@@ -128,9 +122,7 @@ class _BuyerHomePageState extends State<BuyerHomePage> with WidgetsBindingObserv
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // ✅ تحديث الإشعارات كل مرة تظهر فيها الصفحة
     _refreshNotifications();
-    // ✅ إعادة إعداد المستمع إذا لزم الأمر
     _setupNotificationListener();
   }
 
@@ -150,7 +142,6 @@ class _BuyerHomePageState extends State<BuyerHomePage> with WidgetsBindingObserv
 
   @override
   void dispose() {
-    // ✅ إلغاء الاشتراك لتجنب تسريب الذاكرة
     _notificationSubscription?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _bannerCubit.close();
@@ -168,15 +159,17 @@ class _BuyerHomePageState extends State<BuyerHomePage> with WidgetsBindingObserv
 
     if (mounted) {
       await context.read<NotificationCubit>().loadNotifications();
-      // ✅ إعادة بناء الصفحة بعد التحديث
       setState(() {});
     }
 
     await Future.delayed(const Duration(seconds: 1));
   }
 
-  void _navigateToCategoryPage(BuildContext context, CategoryModel category,
-      {String? displayLabel}) {
+  void _navigateToCategoryPage(
+    BuildContext context,
+    CategoryModel category, {
+    String? displayLabel,
+  }) {
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -187,7 +180,6 @@ class _BuyerHomePageState extends State<BuyerHomePage> with WidgetsBindingObserv
         ),
       ),
     ).then((_) {
-      // ✅ بعد العودة من الصفحة، تحديث الإشعارات
       _refreshNotifications();
     });
   }
@@ -203,10 +195,8 @@ class _BuyerHomePageState extends State<BuyerHomePage> with WidgetsBindingObserv
 
       try {
         Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
-          MaterialPageRoute(
-            builder: (context) => const LoginScreen(),
-          ),
-              (route) => false,
+          MaterialPageRoute(builder: (context) => const LoginScreen()),
+          (route) => false,
         );
       } catch (e) {
         print('Navigation error: $e');
@@ -214,9 +204,7 @@ class _BuyerHomePageState extends State<BuyerHomePage> with WidgetsBindingObserv
           if (!mounted) return;
           Navigator.of(context).popUntil((route) => route.isFirst);
           Navigator.of(context).pushReplacement(
-            MaterialPageRoute(
-              builder: (context) => const LoginScreen(),
-            ),
+            MaterialPageRoute(builder: (context) => const LoginScreen()),
           );
         } catch (e2) {
           print('Second navigation attempt failed: $e2');
@@ -263,7 +251,8 @@ class _BuyerHomePageState extends State<BuyerHomePage> with WidgetsBindingObserv
             } else {
               _networkHasError = true;
             }
-          } else if (bannerState is BannerLoaded || bannerState is BannerLoading) {
+          } else if (bannerState is BannerLoaded ||
+              bannerState is BannerLoading) {
             _authExpired = false;
             _networkHasError = false;
           }
@@ -278,7 +267,8 @@ class _BuyerHomePageState extends State<BuyerHomePage> with WidgetsBindingObserv
             tawqalProducts = bannerState.tawqalProducts;
             suggestedProducts = bannerState.suggestedProducts;
           }
-          final isBannerLoading = bannerState is BannerLoading && banners.isEmpty;
+          final isBannerLoading =
+              bannerState is BannerLoading && banners.isEmpty;
           final hasBannerError = bannerState is BannerError && !_authExpired;
 
           if (_authExpired) {
@@ -323,7 +313,6 @@ class _BuyerHomePageState extends State<BuyerHomePage> with WidgetsBindingObserv
                                     builder: (_) => const NotificationsPage(),
                                   ),
                                 );
-                                // ✅ بعد العودة من صفحة الإشعارات، تحديث الـ Badge
                                 _refreshNotifications();
                               },
                               onProfileTap: null,
@@ -346,7 +335,9 @@ class _BuyerHomePageState extends State<BuyerHomePage> with WidgetsBindingObserv
                       ),
                     ),
                     SliverPadding(
-                      padding: EdgeInsets.symmetric(horizontal: screenWidth * 0.04),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: screenWidth * 0.04,
+                      ),
                       sliver: SliverToBoxAdapter(
                         child: BlocSelector<HomeCubit, HomeState, bool>(
                           selector: (state) => state.categoriesHasError,
@@ -370,29 +361,37 @@ class _BuyerHomePageState extends State<BuyerHomePage> with WidgetsBindingObserv
                         0,
                       ),
                       sliver: SliverToBoxAdapter(
-                        child: BlocSelector<HomeCubit, HomeState, _CategoryData>(
-                          selector: (state) => _CategoryData(
-                            state.categories,
-                            state.categoriesHasError,
-                          ),
-                          builder: (context, data) {
-                            if (_hasNetworkError(data.hasError) || hasBannerError) {
-                              return _buildNetworkErrorWidget(
-                                  context, screenWidth, screenHeight);
-                            }
+                        child:
+                            BlocSelector<HomeCubit, HomeState, _CategoryData>(
+                              selector: (state) => _CategoryData(
+                                state.categories,
+                                state.categoriesHasError,
+                              ),
+                              builder: (context, data) {
+                                if (_hasNetworkError(data.hasError) ||
+                                    hasBannerError) {
+                                  return _buildNetworkErrorWidget(
+                                    context,
+                                    screenWidth,
+                                    screenHeight,
+                                  );
+                                }
 
-                            return CategoryList(
-                              categories: data.categories,
-                              icons: icons,
-                              labels: labels,
-                              width: screenWidth,
-                              onCategoryTap: (category, displayLabelLocal) {
-                                _navigateToCategoryPage(context, category,
-                                    displayLabel: displayLabelLocal);
+                                return CategoryList(
+                                  categories: data.categories,
+                                  icons: icons,
+                                  labels: labels,
+                                  width: screenWidth,
+                                  onCategoryTap: (category, displayLabelLocal) {
+                                    _navigateToCategoryPage(
+                                      context,
+                                      category,
+                                      displayLabel: displayLabelLocal,
+                                    );
+                                  },
+                                );
                               },
-                            );
-                          },
-                        ),
+                            ),
                       ),
                     ),
                     SliverPadding(
@@ -445,11 +444,7 @@ class _BuyerHomePageState extends State<BuyerHomePage> with WidgetsBindingObserv
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(
-            Icons.lock_outline,
-            color: Colors.red,
-            size: screenWidth * 0.15,
-          ),
+          Icon(Icons.lock_outline, color: Colors.red, size: screenWidth * 0.15),
           SizedBox(height: screenHeight * 0.02),
           Text(
             S.of(context).sessionExpiredTitle,
@@ -484,14 +479,17 @@ class _BuyerHomePageState extends State<BuyerHomePage> with WidgetsBindingObserv
               S.of(context).loginAgain,
               style: TextStyle(color: Colors.white),
             ),
-          )
+          ),
         ],
       ),
     );
   }
 
   Widget _buildNetworkErrorWidget(
-      BuildContext context, double screenWidth, double screenHeight) {
+    BuildContext context,
+    double screenWidth,
+    double screenHeight,
+  ) {
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -564,9 +562,7 @@ class SearchFilterBar extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: const Color(0xffE9E9E9),
-                  ),
+                  border: Border.all(color: const Color(0xffE9E9E9)),
                   boxShadow: const [
                     BoxShadow(
                       color: Color.fromRGBO(128, 128, 128, 0.2),

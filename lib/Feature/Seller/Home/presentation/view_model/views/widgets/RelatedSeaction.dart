@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
 import '../../../../../../../Core/utiles/Colors.dart';
 import '../../../../../../../generated/l10n.dart';
-import '../../../../../../Buyer/Home/presentation/view_model/views/widgets/ImageHome.dart';
 import '../../../../../../Buyer/Product/Data/Models/ProductModel.dart';
 import '../../../RelatedDetails.dart';
 import '../../RelatedPage.dart';
@@ -207,8 +206,12 @@ class RelatedSection extends StatelessWidget {
       itemCount: suggestedProducts.length,
       itemBuilder: (_, index) {
         final product = suggestedProducts[index];
+
+        // ✅ إزالة المعالجة المزدوجة للصور - دع RelatedCard يتعامل معها
+        // لا نقوم بمعالجة الصور هنا لأن RelatedCard لديه دوال معالجة خاصة به
+        // نمرر الـ Map الأصلي للمنتج كما هو
+
         final productMap = product.toMap();
-        productMap['images'] = ImageHome.processImageList(product.images);
 
         return Padding(
           padding: EdgeInsetsDirectional.only(
@@ -218,7 +221,7 @@ class RelatedSection extends StatelessWidget {
             width: cardWidth,
             height: cardHeight,
             child: RelatedCard(
-              ad: productMap,
+              ad: productMap, // ✅ تمرير الـ Map مباشرة دون معالجة مسبقة
               onTap: () {
                 Navigator.push(
                   context,

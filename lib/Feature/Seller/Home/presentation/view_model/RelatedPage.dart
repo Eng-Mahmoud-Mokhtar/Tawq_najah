@@ -11,7 +11,6 @@ import '../../../../../../Core/Widgets/AppBar.dart';
 import '../../../../../Core/Services/api_constants.dart';
 import '../../../../Buyer/Categories/presentation/view_model/filter_products_cubit.dart';
 import '../../../../Buyer/Categories/presentation/view_model/views/Widgets/FilterBottomSheet.dart';
-import '../../../../Buyer/Home/presentation/view_model/views/widgets/ImageHome.dart';
 import '../../../../Buyer/Product/Data/Models/ProductModel.dart';
 import '../RelatedDetails.dart';
 
@@ -45,6 +44,86 @@ class _RelatedPageState extends State<RelatedPage> {
   double _currentMaxPrice = kFilterMaxPrice;
 
   final FilterProductsCubit _filterCubit = FilterProductsCubit();
+
+  // ==================== دوال معالجة الصور (المضافة لحل المشكلة) ====================
+
+  /// استخراج رابط الصورة من أي صيغة كانت (نص أو Map أو List)
+  String? _extractImageUrl(dynamic imageData) {
+    if (imageData == null) return null;
+    if (imageData is String) {
+      final trimmed = imageData.trim();
+      if (trimmed.isEmpty) return null;
+      if (trimmed.startsWith('{') && trimmed.contains('url:')) {
+        final regex = RegExp(r'url:\s*([^}\s]+)');
+        final match = regex.firstMatch(trimmed);
+        if (match != null) {
+          final extractedUrl = match.group(1);
+          if (extractedUrl != null && extractedUrl.isNotEmpty) {
+            return extractedUrl;
+          }
+        }
+      }
+
+      // إذا كان الرابط مباشراً
+      return trimmed;
+    }
+    // الحالة 2: Map حقيقي
+    if (imageData is Map) {
+      if (imageData.containsKey('url')) {
+        final url = imageData['url'];
+        if (url is String && url.isNotEmpty) return url;
+      }
+      if (imageData.containsKey('image')) {
+        final image = imageData['image'];
+        if (image is String && image.isNotEmpty) return image;
+      }
+      if (imageData.containsKey('path')) {
+        final path = imageData['path'];
+        if (path is String && path.isNotEmpty) return path;
+      }
+    }
+
+    // الحالة 3: List
+    if (imageData is List && imageData.isNotEmpty) {
+      return _extractImageUrl(imageData.first);
+    }
+
+    return null;
+  }
+
+  /// بناء رابط الصورة الكامل
+  String _buildFullImageUrl(String path) {
+    String cleanPath = path.trim();
+
+    // إذا كان الرابط كاملاً
+    if (cleanPath.startsWith('http://') || cleanPath.startsWith('https://')) {
+      return cleanPath;
+    }
+
+    // الحصول على baseUrl
+    String baseUrl = ApiConstants.baseUrl;
+    while (baseUrl.endsWith('/')) {
+      baseUrl = baseUrl.substring(0, baseUrl.length - 1);
+    }
+
+    while (cleanPath.startsWith('/')) {
+      cleanPath = cleanPath.substring(1);
+    }
+
+    return '$baseUrl/$cleanPath';
+  }
+
+  /// الحصول على رابط الصورة الأولى من بيانات الصور
+  String? _getFirstImageUrl(dynamic imagesData) {
+    if (imagesData == null) return null;
+
+    if (imagesData is List && imagesData.isNotEmpty) {
+      return _extractImageUrl(imagesData.first);
+    }
+
+    return _extractImageUrl(imagesData);
+  }
+  // ==================== نهاية دوال معالجة الصور ====================
 
   @override
   void initState() {
@@ -80,7 +159,6 @@ class _RelatedPageState extends State<RelatedPage> {
   void _onSearchChanged() {
     final query = _searchController.text.trim();
     if (query.isEmpty) {
-      // إذا كان البحث فارغاً، نرجع للبيانات الأصلية
       if (_displayedProducts.isEmpty) {
         _fetchProducts();
       }
@@ -104,7 +182,6 @@ class _RelatedPageState extends State<RelatedPage> {
     return v.round();
   }
 
-  // تطبيع مفاتيح الـ JSON
   Map<String, dynamic> _normalizeProductJson(Map<String, dynamic> e) {
     final m = Map<String, dynamic>.from(e);
 
@@ -155,7 +232,6 @@ class _RelatedPageState extends State<RelatedPage> {
       } catch (_) {}
       _cancelToken = CancelToken();
 
-      // تحديث هنا: إرسال min_price و max_price دائماً (حتى لو 0)
       final double effectiveMin = minPrice ?? _currentMinPrice;
       final double effectiveMax = maxPrice ?? _currentMaxPrice;
 
@@ -172,10 +248,7 @@ class _RelatedPageState extends State<RelatedPage> {
       final response = await _dio.get(
         '${ApiConstants.baseUrl}/user/products',
         queryParameters: queryParams,
-        options: Options(
-          headers: headers,
-          validateStatus: (_) => true,
-        ),
+        options: Options(headers: headers, validateStatus: (_) => true),
         cancelToken: _cancelToken,
       );
 
@@ -390,8 +463,7 @@ class _RelatedPageState extends State<RelatedPage> {
                       children: [
                         TextField(
                           controller: _searchController,
-                          textDirection:
-                          Directionality.of(context) == TextDirection.rtl
+                          textDirection: Directionality.of(context) == TextDirection.rtl
                               ? TextDirection.rtl
                               : TextDirection.ltr,
                           textAlign: TextAlign.start,
@@ -402,8 +474,7 @@ class _RelatedPageState extends State<RelatedPage> {
                           ),
                           decoration: InputDecoration(
                             hintText: S.of(context).search,
-                            hintTextDirection:
-                            Directionality.of(context) == TextDirection.rtl
+                            hintTextDirection: Directionality.of(context) == TextDirection.rtl
                                 ? TextDirection.rtl
                                 : TextDirection.ltr,
                             hintStyle: TextStyle(
@@ -484,24 +555,81 @@ class _RelatedPageState extends State<RelatedPage> {
     );
   }
 
+  // ==================== دوال مساعدة لمعالجة الأسعار ====================
+  double _getSafePrice(dynamic priceValue) {
+    if (priceValue == null) return 0;
+    if (priceValue is num) return priceValue.toDouble();
+    if (priceValue is String) return double.tryParse(priceValue) ?? 0;
+    return 0;
+  }
+
+  String _getSafeString(dynamic value) {
+    if (value == null) return '';
+    if (value is String) return value;
+    return value.toString();
+  }
+
+  double _getProductOriginalPrice(ProductModel product) {
+    final originalPrice = _getSafePrice(product.price);
+    return originalPrice > 0 ? originalPrice : 0;
+  }
+
+  double _getProductDiscount(ProductModel product) {
+    final discount = _getSafePrice(product.discount);
+    return discount > 0 ? discount : 0;
+  }
+
+  double _getProductPriceAfterDiscount(ProductModel product) {
+    final priceAfterDiscount = _getSafePrice(product.priceAfterDiscount);
+    if (priceAfterDiscount > 0) {
+      return priceAfterDiscount;
+    }
+    final originalPrice = _getProductOriginalPrice(product);
+    final discount = _getProductDiscount(product);
+    if (discount > 0 && originalPrice > 0) {
+      return originalPrice - (originalPrice * discount / 100);
+    }
+    return originalPrice;
+  }
+
+  bool _hasValidDiscount(ProductModel product) {
+    final discount = _getProductDiscount(product);
+    final originalPrice = _getProductOriginalPrice(product);
+    final priceAfterDiscount = _getProductPriceAfterDiscount(product);
+    return discount > 0 && originalPrice > priceAfterDiscount;
+  }
+
+  String _getProductCurrency(ProductModel product, BuildContext context) {
+    final currency = _getSafeString(product.currencyType);
+    return currency.isNotEmpty ? currency : S.of(context).SYP;
+  }
+  // ==================== نهاية دوال معالجة الأسعار ====================
+
   Widget _buildProductCard(
       ProductModel product,
-      Map<String, dynamic> productMap,
-      int productId,
       double screenWidth,
       ) {
     final cardWidth = (screenWidth - 48) / 2;
     final cardHeight = cardWidth * 1.4;
 
-    final price = product.priceAfterDiscount > 0
-        ? product.priceAfterDiscount
-        : product.price;
-    final currency = product.currencyType?.isNotEmpty == true
-        ? product.currencyType!
-        : S.of(context).SYP;
+    final originalPrice = _getProductOriginalPrice(product);
+    final discount = _getProductDiscount(product);
+    final priceAfterDiscount = _getProductPriceAfterDiscount(product);
+    final currency = _getProductCurrency(product, context);
+    final hasValidDiscount = _hasValidDiscount(product);
+
+    final formattedPriceAfterDiscount = priceAfterDiscount.toStringAsFixed(
+      priceAfterDiscount == priceAfterDiscount.toInt() ? 0 : 2,
+    );
+    final formattedOriginalPrice = originalPrice.toStringAsFixed(
+      originalPrice == originalPrice.toInt() ? 0 : 2,
+    );
+    final formattedDiscount = discount.toStringAsFixed(
+      discount == discount.toInt() ? 0 : 2,
+    );
 
     return GestureDetector(
-      onTap: () => _navigateToProductDetails(context, productId, productMap),
+      onTap: () => _navigateToProductDetails(context, product.id, product.toMap()),
       child: Container(
         width: cardWidth,
         height: cardHeight,
@@ -525,7 +653,7 @@ class _RelatedPageState extends State<RelatedPage> {
                 borderRadius: BorderRadius.vertical(
                   top: Radius.circular(cardWidth * 0.05),
                 ),
-                child: _buildImageSection(productMap, cardWidth, cardHeight),
+                child: _buildImageSection(product, cardWidth, cardHeight),
               ),
             ),
             Expanded(
@@ -562,16 +690,64 @@ class _RelatedPageState extends State<RelatedPage> {
                       ),
                     ),
                     SizedBox(height: cardHeight * 0.01),
-
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        "$price $currency",
+                    Container(
+                      constraints: BoxConstraints(maxWidth: cardWidth * 0.9),
+                      child: hasValidDiscount
+                          ? Directionality(
+                        textDirection: TextDirection.rtl, // 👈 تثبيت الاتجاه يمين
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                "$formattedPriceAfterDiscount $currency",
+                                style: TextStyle(
+                                  fontSize: cardHeight * 0.06,
+                                  fontWeight: FontWeight.bold,
+                                  color: const Color(0xffFF580E),
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                                softWrap: false,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                formattedOriginalPrice,
+                                style: TextStyle(
+                                  fontSize: cardHeight * 0.05,
+                                  color: Colors.grey[600],
+                                  decoration: TextDecoration.lineThrough,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                                softWrap: false,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                "$formattedDiscount%",
+                                style: TextStyle(
+                                  fontSize: cardHeight * 0.05,
+                                  color: KprimaryColor,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                                softWrap: false,
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                          : Text(
+                        "$formattedPriceAfterDiscount $currency",
+                        textDirection: TextDirection.rtl,
                         style: TextStyle(
                           fontSize: cardHeight * 0.06,
                           fontWeight: FontWeight.bold,
                           color: const Color(0xffFF580E),
                         ),
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
                       ),
                     ),
                     const Spacer(),
@@ -585,25 +761,24 @@ class _RelatedPageState extends State<RelatedPage> {
     );
   }
 
+  // ==================== دالة عرض الصورة المعدلة ====================
   Widget _buildImageSection(
-      Map<String, dynamic> productMap,
+      ProductModel product,
       double cardWidth,
       double cardHeight,
       ) {
-    final imageUrl =
-    (productMap['images'] is List && productMap['images'].isNotEmpty)
-        ? productMap['images'][0]
-        : null;
+    final imageUrl = _getFirstImageUrl(product.images);
 
-    if (imageUrl == null || imageUrl.toString().isEmpty) {
+    if (imageUrl == null || imageUrl.isEmpty) {
       return _buildImageErrorPlaceholder(cardWidth, cardHeight);
     }
 
     return CachedNetworkImage(
-      imageUrl: ImageHome.getValidImageUrl(imageUrl),
+      imageUrl: imageUrl,
       fit: BoxFit.cover,
       width: double.infinity,
       height: double.infinity,
+      cacheKey: 'related_product_image_${product.id}_${imageUrl.hashCode}',
       placeholder: (context, url) => Container(
         color: Colors.grey[100],
         child: Center(
@@ -613,8 +788,11 @@ class _RelatedPageState extends State<RelatedPage> {
           ),
         ),
       ),
-      errorWidget: (context, url, error) =>
-          _buildImageErrorPlaceholder(cardWidth, cardHeight),
+      errorWidget: (context, url, error) {
+        debugPrint('IMAGE ERROR for product ${product.id}: $error');
+        debugPrint('IMAGE URL: $url');
+        return _buildImageErrorPlaceholder(cardWidth, cardHeight);
+      },
     );
   }
 
@@ -706,10 +884,7 @@ class _RelatedPageState extends State<RelatedPage> {
           SizedBox(height: screenHeight * 0.01),
           Text(
             S.of(context).noSuggestionsAvailable,
-            style: TextStyle(
-              fontSize: screenWidth * 0.035,
-              color: Colors.grey,
-            ),
+            style: TextStyle(fontSize: screenWidth * 0.035, color: Colors.grey),
           ),
           SizedBox(height: screenHeight * 0.1),
         ],
@@ -770,53 +945,56 @@ class _RelatedPageState extends State<RelatedPage> {
                     ? _buildShimmerLoading(screenWidth, screenHeight)
                     : _hasError
                     ? Center(
-    child: Column(
-    mainAxisAlignment: MainAxisAlignment.center,
-    children: [
-    Icon(
-    Icons.network_check,
-    color: Colors.grey,
-    size: screenWidth * 0.15,
-    ),
-    SizedBox(height: screenHeight * 0.02),
-    Padding(
-    padding: EdgeInsets.symmetric(horizontal: screenWidth * 0.03),
-    child: Text(
-    S.of(context).connectionTimeout,
-    style: TextStyle(
-    fontSize: screenWidth * 0.035,
-    color: Colors.grey[700],
-    ),
-    textAlign: TextAlign.center,
-    ),
-    ),
-    SizedBox(height: screenHeight * 0.02),
-    ElevatedButton(
-    onPressed: () => _fetchProducts(
-    searchQuery: _searchController.text.isNotEmpty ? _searchController.text : null,
-    minPrice: _currentMinPrice,
-    maxPrice: _currentMaxPrice,
-    ),
-    style: ElevatedButton.styleFrom(
-    backgroundColor: const Color(0xffFF580E),
-    shape: RoundedRectangleBorder(
-    borderRadius: BorderRadius.circular(8),
-    ),
-    ),
-    child: Text(
-    S.of(context).tryAgain,
-    style: TextStyle(
-    fontSize: screenWidth * 0.035,
-    color: Colors.white,
-    ),
-    ),
-    ),
-    SizedBox(height: screenHeight * 0.1),
-    ],
-    ),
-    )
-
-        : _displayedProducts.isEmpty
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.network_check,
+                        color: Colors.grey,
+                        size: screenWidth * 0.15,
+                      ),
+                      SizedBox(height: screenHeight * 0.02),
+                      Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: screenWidth * 0.03,
+                        ),
+                        child: Text(
+                          S.of(context).connectionTimeout,
+                          style: TextStyle(
+                            fontSize: screenWidth * 0.035,
+                            color: Colors.grey[700],
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                      SizedBox(height: screenHeight * 0.02),
+                      ElevatedButton(
+                        onPressed: () => _fetchProducts(
+                          searchQuery: _searchController.text.isNotEmpty
+                              ? _searchController.text
+                              : null,
+                          minPrice: _currentMinPrice,
+                          maxPrice: _currentMaxPrice,
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xffFF580E),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        child: Text(
+                          S.of(context).tryAgain,
+                          style: TextStyle(
+                            fontSize: screenWidth * 0.035,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                      SizedBox(height: screenHeight * 0.1),
+                    ],
+                  ),
+                )
+                    : _displayedProducts.isEmpty
                     ? _buildEmptyState(screenWidth, screenHeight)
                     : GridView.builder(
                   controller: _gridViewController,
@@ -831,15 +1009,8 @@ class _RelatedPageState extends State<RelatedPage> {
                   itemCount: _displayedProducts.length,
                   itemBuilder: (context, index) {
                     final product = _displayedProducts[index];
-                    final productMap = product.toMap()
-                      ..['images'] = ImageHome.processImageList(
-                        product.images,
-                      );
-
                     return _buildProductCard(
                       product,
-                      productMap,
-                      product.id,
                       screenWidth,
                     );
                   },

@@ -1,4 +1,18 @@
 import 'dart:async';
+import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/material.dart';
+import 'package:dio/dio.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:tawqalnajah/Feature/Seller/SignUpSeller/presentation/view_model/views/widgets/PaymentWebView.dart';
+import 'package:tawqalnajah/core/utiles/colors.dart';
+import 'package:tawqalnajah/generated/l10n.dart';
+import '../../../../../../Core/utiles/Images.dart';
+import '../../../../../Auth/presentation/login.dart';
+import '../SellerCompleteRegisterCubit.dart';
+
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:tawqalnajah/core/utiles/colors.dart';
 import 'package:tawqalnajah/generated/l10n.dart';
@@ -7,7 +21,6 @@ import '../../../../../../Core/utiles/Images.dart';
 import '../../../../../Buyer/SignUpBuyer/presentation/view_model/views/widgets/phone_field.dart';
 import 'SellerCompleteSignUp.dart';
 
-// ==================== SignUpSeller ====================
 class SignUpSeller extends StatefulWidget {
   final Map<String, dynamic>? savedData;
   final String? errorFieldToFocus;

@@ -1805,32 +1805,6 @@ class _AddPostPageState extends State<AddPostPage> {
                     ],
                   ),
                 ],
-
-                SizedBox(height: h * 0.03),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(s.installmentAvailable,
-                        style: TextStyle(
-                            color: KprimaryText,
-                            fontSize: w * 0.035,
-                            fontWeight: FontWeight.bold)),
-                    Transform.scale(
-                      scale: MediaQuery.of(context).size.width / 400,
-                      child: Checkbox(
-                        activeColor: KprimaryColor,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        value: installment,
-                        onChanged: (val) {
-                          setState(() => installment = val ?? false);
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-                SizedBox(height: h * 0.02),
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
@@ -1857,6 +1831,8 @@ class _AddPostPageState extends State<AddPostPage> {
                     ),
                   ),
                 ),
+                SizedBox(height: h * 0.02),
+
               ],
             ),
           ),
