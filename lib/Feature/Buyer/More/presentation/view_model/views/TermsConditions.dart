@@ -1,114 +1,513 @@
 import 'package:flutter/material.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../../../../../../Core/Widgets/AppBar.dart';
 import '../../../../../../Core/utiles/Colors.dart';
 import '../../../../../../generated/l10n.dart';
+import '../../../../../../Core/Services/api_constants.dart';
 
-class TermsConditions extends StatelessWidget {
+class TermsConditions extends StatefulWidget {
   const TermsConditions({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  State<TermsConditions> createState() => _TermsConditionsState();
+}
+
+class _TermsConditionsState extends State<TermsConditions> {
+  final Dio _dio = Dio();
+  final FlutterSecureStorage _secureStorage = const FlutterSecureStorage();
+
+  bool _isLoading = true;
+  bool _hasError = false;
+  String _errorMessage = '';
+  String _termsHtml = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTermsConditions();
+  }
+
+  Future<String?> _getToken() async {
+    try {
+      final token = await _secureStorage.read(key: 'user_token');
+      if (token != null && token.isNotEmpty) {
+        if (token.startsWith('Bearer ')) {
+          return token;
+        }
+        return 'Bearer $token';
+      }
+      return null;
+    } catch (e) {
+      print('❌ Error reading token: $e');
+      return null;
+    }
+  }
+
+  Future<void> _loadTermsConditions() async {
+    print('=== Loading Terms & Conditions ===');
+
+    setState(() {
+      _isLoading = true;
+      _hasError = false;
+      _errorMessage = '';
+    });
+
+    try {
+      final token = await _getToken();
+
+      _dio.options.headers = {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+      };
+
+      if (token != null && token.isNotEmpty) {
+        _dio.options.headers['Authorization'] = token;
+      }
+
+      _dio.options.connectTimeout = const Duration(seconds: 30);
+      _dio.options.receiveTimeout = const Duration(seconds: 30);
+
+      final response = await _dio.get(
+        '${ApiConstants.baseUrl}/termAndCon',
+      );
+
+      print('✅ Terms & Conditions API Response received');
+      print('Status Code: ${response.statusCode}');
+
+      if (response.statusCode == 200) {
+        final data = response.data;
+
+        if (data['status'] == 200) {
+          final termsData = data['data'];
+          final htmlContent = termsData['value'] ?? '';
+
+          print('✅ Terms & Conditions loaded successfully');
+
+          setState(() {
+            _termsHtml = htmlContent;
+            _isLoading = false;
+          });
+        } else {
+          print('❌ API returned error: ${data['message']}');
+          setState(() {
+            _hasError = true;
+            _errorMessage = data['message'] ?? S.of(context).failedToLoadData;
+            _isLoading = false;
+          });
+        }
+      } else {
+        print('❌ HTTP Error: ${response.statusCode}');
+        setState(() {
+          _hasError = true;
+          _errorMessage = '${S.of(context).connectionError}: ${response.statusCode}';
+          _isLoading = false;
+        });
+      }
+    } on DioException catch (e) {
+      print('❌ DioException: ${e.message}');
+      if (e.type == DioExceptionType.connectionTimeout ||
+          e.type == DioExceptionType.receiveTimeout ||
+          e.type == DioExceptionType.sendTimeout) {
+        setState(() {
+          _hasError = true;
+          _errorMessage = S.of(context).connectionTimeout;
+          _isLoading = false;
+        });
+      } else if (e.type == DioExceptionType.connectionError) {
+        setState(() {
+          _hasError = true;
+          _errorMessage = S.of(context).cannotConnectToServer;
+          _isLoading = false;
+        });
+      } else {
+        setState(() {
+          _hasError = true;
+          _errorMessage = '${S.of(context).connectionError}: ${e.message}';
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      print('❌ Unexpected error: $e');
+      setState(() {
+        _hasError = true;
+        _errorMessage = '${S.of(context).connectionError}: $e';
+        _isLoading = false;
+      });
+    }
+  }
+
+  List<Widget> _parseHtmlContent(String htmlContent, double screenWidth) {
+    List<Widget> widgets = [];
+
+    // تنظيف النص من المسافات الزائدة
+    String content = htmlContent.trim();
+
+    // تقسيم المحتوى حسب العلامات الرئيسية
+    List<String> parts = [];
+    StringBuffer currentPart = StringBuffer();
+    bool inTag = false;
+    String currentTag = '';
+
+    for (int i = 0; i < content.length; i++) {
+      String char = content[i];
+
+      if (char == '<') {
+        inTag = true;
+        currentTag = '';
+      } else if (char == '>') {
+        inTag = false;
+
+        // معالجة العلامة
+        if (currentTag.startsWith('/')) {
+          // علامة إغلاق
+          String tagName = currentTag.substring(1);
+          if (tagName == 'h1' || tagName == 'h2' || tagName == 'h3' || tagName == 'p' || tagName == 'ul' || tagName == 'li') {
+            if (currentPart.toString().trim().isNotEmpty) {
+              widgets.addAll(_parseTextWithFormatting(currentPart.toString().trim(), screenWidth, tagName));
+              currentPart.clear();
+            }
+          }
+        } else {
+          // علامة فتح
+          String tagName = currentTag.split(' ')[0];
+          if (tagName == 'h1' || tagName == 'h2' || tagName == 'h3' || tagName == 'p' || tagName == 'ul' || tagName == 'li' || tagName == 'strong') {
+            // نضيف مسافة قبل العلامة الجديدة
+            if (currentPart.toString().trim().isNotEmpty) {
+              widgets.addAll(_parseTextWithFormatting(currentPart.toString().trim(), screenWidth, 'text'));
+              currentPart.clear();
+            }
+          }
+        }
+        currentTag = '';
+      } else if (inTag) {
+        currentTag += char;
+      } else {
+        currentPart.write(char);
+      }
+    }
+
+    // إضافة ما تبقى
+    if (currentPart.toString().trim().isNotEmpty) {
+      widgets.addAll(_parseTextWithFormatting(currentPart.toString().trim(), screenWidth, 'text'));
+    }
+
+    // إضافة حقوق النشر في النهاية
+    widgets.add(SizedBox(height: screenWidth * 0.06));
+    widgets.add(Center(
+      child: Text(
+        'حقوق النشر © 2025 موقع وتطبيق طوق النجاة - جميع الحقوق محفوظة',
+        style: TextStyle(
+          fontSize: screenWidth * 0.03,
+          color: Colors.black54,
+          fontFamily: 'Tajawal',
+        ),
+        textAlign: TextAlign.center,
+      ),
+    ));
+
+    return widgets;
+  }
+
+  List<Widget> _parseTextWithFormatting(String text, double screenWidth, String context) {
+    List<Widget> widgets = [];
+
+    // تنظيف النص
+    text = text
+        .replaceAll('&quot;', '"')
+        .replaceAll('&amp;', '&')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&nbsp;', ' ')
+        .trim();
+
+    if (text.isEmpty) return widgets;
+
+    // معالجة القوائم
+    List<String> lines = text.split('\n');
+    bool isBulletList = false;
+    List<String> bullets = [];
+
+    for (String line in lines) {
+      String trimmed = line.trim();
+      if (trimmed.startsWith('•') || trimmed.startsWith('-') || trimmed.startsWith('✅') ||
+          (trimmed.startsWith('*') && trimmed.length > 1)) {
+        isBulletList = true;
+        String bulletText = trimmed.substring(1).trim();
+        if (bulletText.isNotEmpty) {
+          bullets.add(bulletText);
+        }
+      } else if (trimmed.isNotEmpty && !trimmed.startsWith('<') && !trimmed.contains('</')) {
+        if (trimmed.endsWith(':') || trimmed.startsWith('للباقة') || trimmed.startsWith('وتشمل') ||
+            trimmed.startsWith('تشمل') || trimmed.startsWith('مثل') || trimmed.startsWith('وتتولى') ||
+            trimmed.startsWith('ويتم') || trimmed.startsWith('المواد') || trimmed.startsWith('الملابس') ||
+            trimmed.startsWith('الأجهزة') || trimmed.startsWith('سداد') || trimmed.startsWith('الإيجارات') ||
+            trimmed.startsWith('الأثاث') || trimmed.startsWith('الخدمات') || trimmed.startsWith('المساعدات')) {
+          bullets.add(trimmed);
+          isBulletList = true;
+        } else if (!trimmed.contains('للباقة') && trimmed.isNotEmpty) {
+          // نص عادي
+          if (bullets.isNotEmpty) {
+            widgets.add(_buildBulletList(bullets, screenWidth));
+            bullets.clear();
+            isBulletList = false;
+          }
+        }
+      }
+    }
+
+    if (bullets.isNotEmpty) {
+      widgets.add(_buildBulletList(bullets, screenWidth));
+      bullets.clear();
+      isBulletList = false;
+    }
+
+    // معالجة النصوص العادية مع التنسيق
+    TextStyle baseStyle = TextStyle(
+      fontSize: screenWidth * 0.03,
+      color: Colors.black87,
+      height: 1.6,
+      fontFamily: 'Tajawal',
+    );
+
+    TextStyle boldStyle = TextStyle(
+      fontSize: screenWidth * 0.03,
+      fontWeight: FontWeight.bold,
+      color: KprimaryColor,
+      height: 1.6,
+      fontFamily: 'Tajawal',
+    );
+
+    TextStyle heading1Style = TextStyle(
+      fontSize: screenWidth * 0.045,
+      fontWeight: FontWeight.bold,
+      color: KprimaryColor,
+      height: 1.6,
+      fontFamily: 'Tajawal',
+    );
+
+    TextStyle heading2Style = TextStyle(
+      fontSize: screenWidth * 0.04,
+      fontWeight: FontWeight.bold,
+      color: KprimaryColor,
+      height: 1.6,
+      fontFamily: 'Tajawal',
+    );
+
+    TextStyle heading3Style = TextStyle(
+      fontSize: screenWidth * 0.035,
+      fontWeight: FontWeight.bold,
+      color: KprimaryColor,
+      height: 1.6,
+      fontFamily: 'Tajawal',
+    );
+
+    // البحث عن النصوص العريضة
+    if (text.contains('**') || (text.contains('<strong>') && text.contains('</strong>'))) {
+      List<TextSpan> spans = [];
+      String remaining = text
+          .replaceAll('<strong>', '**')
+          .replaceAll('</strong>', '**');
+
+      List<String> parts = remaining.split('**');
+
+      for (int i = 0; i < parts.length; i++) {
+        if (i % 2 == 1) {
+          // نص عريض
+          spans.add(TextSpan(text: parts[i], style: boldStyle));
+        } else {
+          // نص عادي
+          spans.add(TextSpan(text: parts[i], style: baseStyle));
+        }
+      }
+
+      widgets.add(Padding(
+        padding: EdgeInsets.only(bottom: screenWidth * 0.02),
+        child: RichText(
+          textAlign: TextAlign.justify,
+          text: TextSpan(children: spans),
+        ),
+      ));
+    }
+    // عناوين H1
+    else if (context == 'h1' || text.startsWith('شروط وأحكام')) {
+      widgets.add(Padding(
+        padding: EdgeInsets.only(top: screenWidth * 0.02, bottom: screenWidth * 0.02),
+        child: Text(
+          text.replaceAll('<h1>', '').replaceAll('</h1>', ''),
+          style: heading1Style,
+          textAlign: TextAlign.center,
+        ),
+      ));
+    }
+    // عناوين H2
+    else if (context == 'h2' || (text.contains('التعريفات') || text.contains('أولاً') || text.contains('ثانياً') ||
+        text.contains('ثالثاً') || text.contains('رابعاً') || text.contains('خامساً') ||
+        text.contains('سادساً') || text.contains('سابعاً') || text.contains('ثامناً') ||
+        text.contains('سياسة الباقات') || text.contains('قبول الشروط') || text.contains('التسجيل والحساب') ||
+        text.contains('استخدام المنصة') || text.contains('المنتجات والمعاملات') || text.contains('الشحن والتوصيل') ||
+        text.contains('الإلغاء والاسترجاع') || text.contains('حقوق الملكية الفكرية') ||
+        text.contains('التعديلات') || text.contains('تحديد المسؤولية') || text.contains('القانون المطابق') ||
+        text.contains('تنظيم الدعم العيني') || text.contains('إخلاء المسؤولية'))) {
+      widgets.add(Padding(
+        padding: EdgeInsets.only(top: screenWidth * 0.03, bottom: screenWidth * 0.01),
+        child: Text(
+          text.replaceAll('<h2>', '').replaceAll('</h2>', ''),
+          style: heading2Style,
+          textAlign: TextAlign.justify,
+        ),
+      ));
+    }
+    // عناوين H3
+    else if (context == 'h3') {
+      widgets.add(Padding(
+        padding: EdgeInsets.only(top: screenWidth * 0.025, bottom: screenWidth * 0.01),
+        child: Text(
+          text,
+          style: heading3Style,
+          textAlign: TextAlign.justify,
+        ),
+      ));
+    }
+    // نص عادي مع مسافات
+    else if (text.trim().isNotEmpty && !isBulletList) {
+      // إضافة مسافة قبل الفقرات الجديدة
+      EdgeInsets padding = EdgeInsets.only(bottom: screenWidth * 0.015);
+
+      // إذا كان النص يبدأ برقم أو نقطة
+      if (text.startsWith(RegExp(r'^\d+\.')) || text.startsWith('•') || text.startsWith('-')) {
+        padding = EdgeInsets.only(bottom: screenWidth * 0.01, left: screenWidth * 0.02);
+      }
+
+      widgets.add(Padding(
+        padding: padding,
+        child: Text(
+          text,
+          style: baseStyle,
+          textAlign: TextAlign.justify,
+        ),
+      ));
+    }
+
+    return widgets;
+  }
+
+  Widget _buildBulletList(List<String> items, double screenWidth) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: screenWidth * 0.02, left: screenWidth * 0.02),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: items.map((item) {
+          String cleanItem = item
+              .replaceAll('<p>', '')
+              .replaceAll('</p>', '')
+              .replaceAll('<strong>', '')
+              .replaceAll('</strong>', '')
+              .trim();
+
+          return Padding(
+            padding: EdgeInsets.symmetric(vertical: screenWidth * 0.008),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '• ',
+                  style: TextStyle(
+                    fontSize: screenWidth * 0.03,
+                    fontWeight: FontWeight.bold,
+                    color: KprimaryColor,
+                    height: 1.6,
+                    fontFamily: 'Tajawal',
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    cleanItem,
+                    style: TextStyle(
+                      fontSize: screenWidth * 0.03,
+                      color: Colors.black87,
+                      height: 1.6,
+                      fontFamily: 'Tajawal',
+                    ),
+                    textAlign: TextAlign.justify,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  Widget _buildShimmerLoading() {
     final screenWidth = MediaQuery.of(context).size.width;
 
-    return Scaffold(
-      backgroundColor: const Color(0xfffafafa),
-      appBar: CustomAppBar(title: S.of(context).TermsandConditions),
-      body: SingleChildScrollView(
+    return ListView.builder(
+      padding: EdgeInsets.all(screenWidth * 0.04),
+      itemCount: 10,
+      itemBuilder: (context, index) {
+        return Padding(
+          padding: EdgeInsets.only(bottom: screenWidth * 0.03),
+          child: Container(
+            width: double.infinity,
+            height: screenWidth * 0.12,
+            decoration: BoxDecoration(
+              color: Colors.grey.shade300,
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildErrorWidget() {
+    final screenWidth = MediaQuery.of(context).size.width;
+    final screenHeight = MediaQuery.of(context).size.height;
+
+    return Center(
+      child: Padding(
         padding: EdgeInsets.all(screenWidth * 0.04),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            _sectionTitle(context, 'الشروط والأحكام لموقع وتطبيق طوق النجاة'),
-            _paragraph(
-              context,
-              'مرحبًا بك في موقع وتطبيق طوق النجاة، المنصة المتخصصة في التسويق الإلكتروني والإعلانات التجارية ودعم الشراكات المجتمعية. '
-                  'باستخدامك لخدماتنا، فإنك توافق على الالتزام بهذه الشروط والأحكام. يُرجى قراءتها بعناية قبل الاستخدام.',
+            Icon(
+              Icons.error_outline,
+              size: screenWidth * 0.15,
+              color: Colors.red.shade300,
             ),
-
-            _sectionTitle(context, 'أولاً: التعريف'),
-            _paragraph(
-              context,
-              'يُقصد بـ "المنصة" كل من موقع طوق النجاة الإلكتروني والتطبيق الخاص به. '
-                  'أما "المستخدم" فهو أي شخص يقوم بتصفح أو استخدام خدمات المنصة بأي شكل من الأشكال.',
+            SizedBox(height: screenHeight * 0.02),
+            Text(
+              _errorMessage,
+              style: TextStyle(
+                fontSize: screenWidth * 0.04,
+                color: Colors.grey.shade700,
+                fontFamily: 'Tajawal',
+              ),
+              textAlign: TextAlign.center,
             ),
-
-            _sectionTitle(context, 'ثانياً: قبول الشروط'),
-            _paragraph(
-              context,
-              'يُعد استخدامك للمنصة موافقة صريحة منك على هذه الشروط والأحكام. '
-                  'إذا كنت لا توافق على أي من بنودها، يُرجى الامتناع عن استخدام خدماتنا.',
-            ),
-
-            _sectionTitle(context, 'ثالثاً: الخدمات المقدمة'),
-            _paragraph(
-              context,
-              '1. تقديم خدمات تسويق إلكتروني وإعلانات مدفوعة.\n'
-                  '2. الربط بين التجار والمسوقين بنظام العمولة.\n'
-                  '3. نشر العروض والخصومات بشكل منظم وآمن.\n'
-                  '4. دعم الشراكات المجتمعية وتشجيع الأنشطة التطوعية والخيرية.',
-            ),
-
-            _sectionTitle(context, 'رابعاً: التزامات المستخدم'),
-            _paragraph(
-              context,
-              'يتوجب على المستخدم تقديم بيانات صحيحة ومحدثة أثناء التسجيل، '
-                  'والامتناع عن نشر أي محتوى مخالف للأنظمة أو القيم الدينية والمجتمعية، '
-                  'كما يُمنع استخدام المنصة في أي أنشطة غير مشروعة أو مسيئة لسمعة طوق النجاة.',
-            ),
-
-            _sectionTitle(context, 'خامساً: حقوق الملكية الفكرية'),
-            _paragraph(
-              context,
-              'جميع النصوص، الصور، التصاميم، والشعارات المعروضة في المنصة مملوكة لموقع طوق النجاة، '
-                  'ويُمنع إعادة استخدامها أو نسخها أو تعديلها دون إذن كتابي مسبق من إدارة المنصة.',
-            ),
-
-            _sectionTitle(context, 'سادساً: الإعلانات والمسؤولية'),
-            _paragraph(
-              context,
-              'يتحمل المُعلن كامل المسؤولية عن دقة وصحة بيانات إعلانه. '
-                  'ويحتفظ الموقع بحق رفض أو حذف أي إعلان يخالف القوانين أو سياسة الاستخدام دون إشعار مسبق. '
-                  'كما يتم تحديد نسبة العمولة أو التسويق بناءً على اتفاق مُسبق مع إدارة المنصة.',
-            ),
-
-            _sectionTitle(context, 'سابعاً: حدود المسؤولية'),
-            _paragraph(
-              context,
-              'لا يتحمل موقع أو تطبيق طوق النجاة أي مسؤولية عن الأضرار الناتجة عن سوء استخدام الخدمة، '
-                  'أو عن الأعطال التقنية الخارجة عن الإرادة، أو عن محتوى نُشر من قبل أطراف خارجية.',
-            ),
-
-            _sectionTitle(context, 'ثامناً: الخصوصية واستخدام الكوكيز'),
-            _paragraph(
-              context,
-              'تلتزم المنصة بحماية خصوصية المستخدمين وفقًا لسياسة الخصوصية الخاصة بنا. '
-                  'نستخدم ملفات تعريف الارتباط (Cookies) لتحسين تجربة المستخدم وتقديم خدمات مخصصة بشكل أفضل.',
-            ),
-
-            _sectionTitle(context, 'تاسعاً: التعديلات على الشروط'),
-            _paragraph(
-              context,
-              'تحتفظ إدارة المنصة بحق تعديل أو تحديث هذه الشروط في أي وقت. '
-                  'سيتم إخطار المستخدمين بأي تغييرات جوهرية من خلال المنصة أو عبر البريد الإلكتروني المسجل.',
-            ),
-
-            _sectionTitle(context, 'عاشراً: القانون المطبق'),
-            _paragraph(
-              context,
-              'تخضع هذه الشروط والأحكام لأنظمة المملكة العربية السعودية، '
-                  'وأي نزاع ينشأ عنها يُحال إلى الجهات القضائية المختصة داخل المملكة.',
-            ),
-
-            SizedBox(height: screenWidth * 0.06),
-            Center(
+            SizedBox(height: screenHeight * 0.03),
+            ElevatedButton(
+              onPressed: _loadTermsConditions,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: KprimaryColor,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                padding: EdgeInsets.symmetric(
+                  horizontal: screenWidth * 0.08,
+                  vertical: screenHeight * 0.015,
+                ),
+              ),
               child: Text(
-                'حقوق النشر © 2025 موقع وتطبيق طوق النجاة - جميع الحقوق محفوظة',
+                S.of(context).tryAgain,
                 style: TextStyle(
-                  fontSize: screenWidth * 0.03,
-                  color: Colors.black54,
+                  color: Colors.white,
+                  fontSize: screenWidth * 0.035,
+                  fontWeight: FontWeight.bold,
                   fontFamily: 'Tajawal',
                 ),
-                textAlign: TextAlign.center,
               ),
             ),
           ],
@@ -117,30 +516,24 @@ class TermsConditions extends StatelessWidget {
     );
   }
 
-  Widget _sectionTitle(BuildContext context, String title) {
+  @override
+  Widget build(BuildContext context) {
     final screenWidth = MediaQuery.of(context).size.width;
-    return Text(
-      title,
-      style: TextStyle(
-        color: KprimaryColor,
-        fontSize: screenWidth * 0.03,
-        fontWeight: FontWeight.bold,
-        fontFamily: 'Tajawal',
-      ),
-    );
-  }
 
-  Widget _paragraph(BuildContext context, String text) {
-    final screenWidth = MediaQuery.of(context).size.width;
-    return Text(
-      text,
-      style: TextStyle(
-        color: Colors.black87,
-        fontSize: screenWidth * 0.03,
-        height: 1.6,
-        fontFamily: 'Tajawal',
+    return Scaffold(
+      backgroundColor: const Color(0xfffafafa),
+      appBar: CustomAppBar(title: S.of(context).TermsandConditions),
+      body: _isLoading
+          ? _buildShimmerLoading()
+          : _hasError
+          ? _buildErrorWidget()
+          : SingleChildScrollView(
+        padding: EdgeInsets.all(screenWidth * 0.04),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: _parseHtmlContent(_termsHtml, screenWidth),
+        ),
       ),
-      textAlign: TextAlign.justify,
     );
   }
 }
